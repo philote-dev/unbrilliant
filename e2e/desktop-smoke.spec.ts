@@ -159,9 +159,8 @@ test("desktop: a lesson plays end to end (centered, drag, split beats)", async (
   await maybeLater.click()
   await expect(maybeLater).toBeHidden()
 
-  // It then offers the next step. Signed out, in-memory progress overlays only the
-  // active run, so "next" is recomputed without the earlier intro completion (the
-  // mobile tracer signs in to prove the real Arrays unlock). Assert the continue
-  // affordance is present, not a specific lesson.
+  // It then offers the next step. Signed out, in-memory progress now overlays every
+  // touched run (not just the active one), so "next" reflects the earlier intro
+  // completion. Assert the continue affordance is present, not a specific lesson.
   await expect(page.getByRole("button", { name: /^Continue to / })).toBeVisible()
 })

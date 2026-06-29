@@ -13,6 +13,7 @@ import { useAuth } from "@/lib/auth"
 import { db } from "@/lib/firebase"
 import { createFirestoreProgressRepository } from "@/features/progress/firestoreProgressRepository"
 import { mergeActivity } from "@/features/progress/mergeActivity"
+import { overlayRunProgress } from "@/features/progress/mergeLessonProgress"
 import { lastNDayKeys } from "@/features/progress/activityDate"
 import { useLessonRun } from "@/features/lesson/useLessonRun"
 import {
@@ -55,8 +56,8 @@ export function CourseProgressProvider({ children }: { children: ReactNode }) {
   const {
     state: runState,
     module: runModule,
-    lessonId: runLessonId,
     sessionActivity,
+    runProgressByLesson,
   } = useLessonRun()
   const repo = useMemo(() => createFirestoreProgressRepository(db), [])
   const [server, setServer] = useState<ProgressByLesson>({})
@@ -150,12 +151,12 @@ export function CourseProgressProvider({ children }: { children: ReactNode }) {
     [user, repo],
   )
 
-  // Overlay the live run for the active lesson so mid-run progress shows at once
-  // (and so an anonymous run, which never persists, is still reflected).
-  const progressByLesson = useMemo<ProgressByLesson>(() => {
-    if (!runModule.hasProgress(runState)) return server
-    return { ...server, [runLessonId]: runModule.toProgress(runState) }
-  }, [server, runState, runModule, runLessonId])
+  // Overlay EVERY touched run (not just the active one) so an anonymous learner's
+  // earlier completions survive into the catalog / next-lesson derivation.
+  const progressByLesson = useMemo<ProgressByLesson>(
+    () => overlayRunProgress(server, runProgressByLesson),
+    [server, runProgressByLesson],
+  )
 
   const courseProgress = useCallback(
     (courseId: string) => deriveCourseProgress(courseId, progressByLesson),
