@@ -21,6 +21,12 @@ describe("mergeLessonProgress", () => {
     const more = p({ a: 4 }, "p2", false)
     expect(mergeLessonProgress(less, more)).toBe(more)
   })
+
+  it("favors the live run on an exact tie", () => {
+    const stored = p({ a: 2 }, "x", false)
+    const live = p({ a: 2 }, "y", false)
+    expect(mergeLessonProgress(stored, live)).toBe(live)
+  })
 })
 
 describe("overlayRunProgress", () => {
@@ -38,6 +44,14 @@ describe("overlayRunProgress", () => {
 
   it("does not downgrade a completed server lesson", () => {
     const out = overlayRunProgress({ intro: p({}, "end", true) }, { intro: p({}, "mid", false) })
+    expect(out.intro?.completed).toBe(true)
+  })
+
+  it("upgrades a partial server lesson when the live run completed it", () => {
+    const out = overlayRunProgress(
+      { intro: p({ a: 1 }, "mid", false) },
+      { intro: p({ a: 2 }, "end", true) },
+    )
     expect(out.intro?.completed).toBe(true)
   })
 })

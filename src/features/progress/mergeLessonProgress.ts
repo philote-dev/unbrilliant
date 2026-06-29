@@ -1,17 +1,22 @@
 import type { LessonProgress } from "@/features/lesson/engine"
 import type { ProgressByLesson } from "@/lessons/catalog"
 
-/** A monotone score so the more-complete slice wins a merge: a completed lesson
- * always beats an unfinished one; among equals, more answered counters win. */
-function progressScore(p: LessonProgress): number {
-  const counts = Object.values(p.counters).reduce((a, b) => a + b, 0)
-  return (p.completed ? 1_000_000 : 0) + counts
+/** Total answered counters for a slice: the tie-breaker among slices with the
+ * same completion state. */
+function sumCounters(p: LessonProgress): number {
+  return Object.values(p.counters).reduce((a, b) => a + b, 0)
 }
 
-/** Pick the more-complete of two progress slices for the same lesson. Ties go to
- * `b` (the live run), which is the freshest in-memory truth. */
-export function mergeLessonProgress(a: LessonProgress, b: LessonProgress): LessonProgress {
-  return progressScore(b) >= progressScore(a) ? b : a
+/** Pick the more-complete of two progress slices for the same lesson: a completed
+ * slice always wins (completion is monotonic, never downgraded); among
+ * equally-(in)complete slices, more answered counters wins, and an exact tie
+ * favors `live` (the freshest in-memory run). */
+export function mergeLessonProgress(
+  stored: LessonProgress,
+  live: LessonProgress,
+): LessonProgress {
+  if (stored.completed !== live.completed) return stored.completed ? stored : live
+  return sumCounters(live) >= sumCounters(stored) ? live : stored
 }
 
 /** Overlay every touched in-memory run onto the persisted snapshot, keeping the
