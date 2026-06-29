@@ -250,10 +250,9 @@ function RunBanner({ mode }: { mode: Mode }) {
       <p className="font-semibold">Live mode needs the functions emulator and your OpenAI key.</p>
       <pre className="mt-2 overflow-x-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed">
         {`printf 'OPENAI_API_KEY="sk-..."\\n' > functions/.secret.local
-npm --prefix functions run build
-npx -y firebase-tools@latest emulators:start --only functions --project demo-willow
+npm run emulators:ai
 # then, in another terminal:
-npm run dev`}
+npm run gallery   # or: npm run dev`}
       </pre>
     </div>
   )
