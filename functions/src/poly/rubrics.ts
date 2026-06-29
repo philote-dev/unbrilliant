@@ -21,7 +21,7 @@ const stacksRubric: Rubric = {
     },
     {
       id: "P3",
-      text: "The order is a consequence of the top-only access rule, not a separate rule",
+      text: "The last-in-first-out order happens simply because the top is the only item you can reach",
       answerTokens: ["consequence", "follows from", "because you can only", "comes from the rule"],
     },
   ],
@@ -48,7 +48,7 @@ const queuesRubric: Rubric = {
     },
     {
       id: "P3",
-      text: "The arrival order is preserved across the whole structure",
+      text: "Items come out in the same order they went in",
       answerTokens: ["preserved", "stays in order", "kept in order", "same order"],
     },
   ],
