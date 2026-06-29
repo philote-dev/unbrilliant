@@ -23,6 +23,7 @@ import {
   saveExplanation as defaultSave,
   type ExplanationRecord,
 } from "@/features/poly/explanationStore"
+import { mergeScores, isTeachbackPass, pickWeakest } from "@/features/poly/teachbackScore"
 import { db } from "@/lib/firebase"
 
 type TranscriptUpdate = { finalText: string; interimText: string }
@@ -115,6 +116,9 @@ export function PolyCheckpoint({
 
   const transcriberRef = useRef<RealtimeTranscriber | null>(null)
   const submittingRef = useRef(false)
+  // The merged best-verdict-per-proposition across all exchanges this session, so
+  // a later narrow answer never drops earlier coverage (the "too strict" bug).
+  const scoresRef = useRef<PropScore[]>([])
 
   const voiceText = [finalText, interimText].filter(Boolean).join(" ").trim()
 
@@ -193,19 +197,21 @@ export function PolyCheckpoint({
     if (uid) void saveExplanation(uid, { conceptId, explanation: trimmed }).catch(() => {})
     try {
       const res = await scoreExplanation({ conceptId, explanation: trimmed })
-      setScores(res.scores)
+      const merged = mergeScores(scoresRef.current, res.scores)
+      scoresRef.current = merged
+      setScores(merged)
       const n = exchanges + 1
       setExchanges(n)
-      const allCovered =
-        res.scores.length > 0 && res.scores.every((s) => s.verdict === "covered")
-      if (allCovered || n >= maxExchanges || !res.weakest) {
-        setSucceeded(allCovered)
+      const pass = isTeachbackPass(merged)
+      const weakest = pickWeakest(merged)
+      if (pass || n >= maxExchanges || !weakest) {
+        setSucceeded(pass)
         setPhase("done")
         return
       }
       const probe = await requestProbe({
         conceptId,
-        propositionId: res.weakest,
+        propositionId: weakest,
         explanation: trimmed,
       })
       if (!probe.question) {
@@ -237,7 +243,7 @@ export function PolyCheckpoint({
           </span>
           <span className="text-sm font-semibold text-foreground">Poly</span>
           <span className="text-[11px] font-semibold uppercase tracking-wide text-faint">
-            Quick check
+            Teach-back
           </span>
         </div>
         <h2 className="mx-auto mt-3 max-w-sm text-xl font-bold text-foreground lg:text-2xl">
