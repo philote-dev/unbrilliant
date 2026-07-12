@@ -1,4 +1,5 @@
 import OpenAI, { toFile } from "openai"
+import { traceOpenAIAudio } from "./openInference"
 
 export interface CompletionRequest {
   system: string
@@ -43,14 +44,16 @@ export interface Speaker {
 export function openAISpeaker(client: OpenAI): Speaker {
   return {
     async speak({ text, model, voice, instructions }) {
-      const res = await client.audio.speech.create({
-        model,
-        voice,
-        input: text,
-        response_format: "mp3",
-        ...(instructions ? { instructions } : {}),
+      return traceOpenAIAudio("speech", model, async () => {
+        const res = await client.audio.speech.create({
+          model,
+          voice,
+          input: text,
+          response_format: "mp3",
+          ...(instructions ? { instructions } : {}),
+        })
+        return Buffer.from(await res.arrayBuffer())
       })
-      return Buffer.from(await res.arrayBuffer())
     },
   }
 }
@@ -68,9 +71,11 @@ export interface Transcriber {
 export function openAITranscriber(client: OpenAI): Transcriber {
   return {
     async transcribe({ audio, filename, model }) {
-      const file = await toFile(audio, filename)
-      const res = await client.audio.transcriptions.create({ file, model })
-      return res.text ?? ""
+      return traceOpenAIAudio("transcription", model, async () => {
+        const file = await toFile(audio, filename)
+        const res = await client.audio.transcriptions.create({ file, model })
+        return res.text ?? ""
+      })
     },
   }
 }
