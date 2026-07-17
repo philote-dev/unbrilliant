@@ -36,6 +36,7 @@ export interface EvalReport {
   startedAt: string
   models: string[]
   requestCap: number
+  requestCount: number | null
   budgetCapUsd: number
   attempts: EvalAttempt[]
   summaries: ModelSummary[]

@@ -148,6 +148,11 @@ function parseReport(value: unknown): EvalReport | null {
     !Array.isArray(value.models) ||
     !value.models.every((model) => typeof model === "string") ||
     typeof value.requestCap !== "number" ||
+    (value.requestCount !== undefined &&
+      value.requestCount !== null &&
+      (typeof value.requestCount !== "number" ||
+        !Number.isInteger(value.requestCount) ||
+        value.requestCount < 0)) ||
     typeof value.budgetCapUsd !== "number" ||
     !Array.isArray(value.attempts) ||
     !value.attempts.every(isAttempt) ||
@@ -162,6 +167,8 @@ function parseReport(value: unknown): EvalReport | null {
     startedAt: value.startedAt,
     models: value.models,
     requestCap: value.requestCap,
+    requestCount:
+      typeof value.requestCount === "number" ? value.requestCount : null,
     budgetCapUsd: value.budgetCapUsd,
     attempts: value.attempts,
     summaries: value.summaries,
@@ -192,6 +199,19 @@ export function renderMarkdownReport(reports: EvalReport[]): string {
   const latest = latestReport(reports)
   const models = modelIds(reports)
   const allAttempts = reports.flatMap((report) => report.attempts)
+  const legacyRunCount = reports.filter(
+    (report) => report.requestCount === null,
+  ).length
+  const knownRequestCount = reports.reduce(
+    (total, report) => total + (report.requestCount ?? 0),
+    0,
+  )
+  const requestCountLine =
+    legacyRunCount === 0
+      ? `**Request count:** ${knownRequestCount}`
+      : `**Request count:** unavailable for ${legacyRunCount} legacy ${
+          legacyRunCount === 1 ? "run" : "runs"
+        }`
   const runIds = reports
     .map((report) => report.runId)
     .sort()
@@ -224,7 +244,9 @@ export function renderMarkdownReport(reports: EvalReport[]): string {
         `- \`${safeInline(model)}\` ${FEATURE_LABELS[feature]}: ` +
         `${percentage(summary.passRate)} pass${parseability}, ` +
         `p95 ${Math.round(summary.p95DurationMs)} ms ` +
-        `(${summary.attempts} requests)`
+        `(${summary.attempts} ${
+          summary.attempts === 1 ? "attempt" : "attempts"
+        })`
       )
     }),
   )
@@ -250,7 +272,8 @@ export function renderMarkdownReport(reports: EvalReport[]): string {
     `**Campaign:** \`${safeInline(latest.campaignId)}\``,
     "**Status:** Measured locally, pending owner review",
     `**Request cap:** ${latest.requestCap}`,
-    `**Request count:** ${allAttempts.length}`,
+    requestCountLine,
+    `**Attempt count:** ${allAttempts.length}`,
     `**Budget cap:** ${latest.budgetCapUsd} USD`,
     "",
     "## Candidate decisions",

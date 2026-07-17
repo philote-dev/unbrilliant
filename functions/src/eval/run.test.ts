@@ -18,6 +18,18 @@ const SCORE_FIXTURE: EvalFixture = {
   expected: { P1: "covered", P2: "missing", P3: "missing" },
 }
 
+const HINT_FIXTURE: EvalFixture = {
+  id: "hint-reviewed",
+  feature: "hint",
+  input: {
+    stageId: "stacks-and-queues",
+    skill: "stackConstruct",
+    discipline: "stack",
+    learnerOrder: ["A", "B", "C"],
+  },
+  expected: { nonNull: "true", maxSentences: "2" },
+}
+
 function dependencies(
   overrides: Partial<EvalRunnerDependencies> = {},
 ): EvalRunnerDependencies {
@@ -89,6 +101,32 @@ describe("runEvaluation", () => {
       runEvaluation(["--models", "candidate"], deps),
     ).rejects.toThrow("Model evaluation is disabled in CI")
     expect(deps.createCompleter).not.toHaveBeenCalled()
+  })
+
+  it("records two paid requests for one retrying hint attempt", async () => {
+    const complete = vi.fn()
+      .mockResolvedValueOnce("Use last in first out.")
+      .mockResolvedValueOnce("Look again at the first move.")
+    const deps = dependencies({
+      fixtures: [HINT_FIXTURE],
+      createCompleter: vi.fn().mockReturnValue({ complete }),
+    })
+
+    const report = await runEvaluation(
+      [
+        "--models",
+        "candidate",
+        "--repetitions",
+        "1",
+        "--max-requests",
+        "2",
+      ],
+      deps,
+    )
+
+    expect(complete).toHaveBeenCalledTimes(2)
+    expect(report.attempts).toHaveLength(1)
+    expect(report.requestCount).toBe(2)
   })
 
   it("creates per-attempt metadata and writes only bounded aggregate data", async () => {
@@ -166,6 +204,7 @@ describe("runEvaluation", () => {
       runId: "run-before-requests",
       models: ["candidate-a"],
       requestCap: 2,
+      requestCount: 2,
       budgetCapUsd: 7.5,
     })
     expect(report.attempts).toHaveLength(2)

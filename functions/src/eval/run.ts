@@ -300,6 +300,7 @@ export async function runEvaluation(
     startedAt,
     models: options.models,
     requestCap: options.requestCap,
+    requestCount: paidRequests.value,
     budgetCapUsd: options.budgetCapUsd,
     attempts,
     summaries: summarizeAttempts(attempts),
@@ -354,6 +355,7 @@ export async function main(): Promise<void> {
     defaultDependencies.writeOutput(JSON.stringify({
       status: "ok",
       runId: report.runId,
+      requests: report.requestCount,
       attempts: report.attempts.length,
     }))
   } catch (error) {
