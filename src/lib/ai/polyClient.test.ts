@@ -15,14 +15,26 @@ describe("polyHealthCheck client", () => {
 
   it("returns the callable's result data", async () => {
     mockCallable.mockResolvedValue({
-      data: { ok: true, model: "m", reply: "pong", uid: null },
+      data: {
+        ok: true,
+        provider: "truefoundry",
+        model: "openai-group/gpt-5.4-nano",
+        reply: "pong",
+        uid: null,
+      },
     })
     const res = await polyHealthCheck()
     expect(vi.mocked(httpsCallable)).toHaveBeenCalledWith(
       expect.anything(),
       "polyHealthCheck",
     )
-    expect(res).toEqual({ ok: true, model: "m", reply: "pong", uid: null })
+    expect(res).toEqual({
+      ok: true,
+      provider: "truefoundry",
+      model: "openai-group/gpt-5.4-nano",
+      reply: "pong",
+      uid: null,
+    })
   })
 })
 

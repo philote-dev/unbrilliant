@@ -4,6 +4,7 @@ import { functions } from "@/lib/firebase"
 
 export interface HealthResult {
   ok: boolean
+  provider: string
   model: string
   reply: string
   uid: string | null

@@ -36,7 +36,13 @@ const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 async function mockHealth(): Promise<HealthResult> {
   await wait(450)
-  return { ok: true, model: "gpt-4o-mini (mock)", reply: "pong", uid: null }
+  return {
+    ok: true,
+    provider: "mock",
+    model: "fast-text-model (mock)",
+    reply: "pong",
+    uid: null,
+  }
 }
 
 type TraceStep = Step
@@ -247,9 +253,11 @@ function RunBanner({ mode }: { mode: Mode }) {
   }
   return (
     <div className="mt-3 rounded-2xl border border-lilac-strong/40 bg-lilac-soft px-4 py-3 text-xs text-lilac-foreground">
-      <p className="font-semibold">Live mode needs the functions emulator and your OpenAI key.</p>
+      <p className="font-semibold">
+        Live mode needs the functions emulator and your model provider key.
+      </p>
       <pre className="mt-2 overflow-x-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed">
-        {`printf 'OPENAI_API_KEY="sk-..."\\n' > functions/.secret.local
+        {`printf 'AI_API_KEY="..."\\n' > functions/.secret.local
 npm run emulators:ai
 # then, in another terminal:
 npm run gallery   # or: npm run dev`}
@@ -315,7 +323,7 @@ function HealthPanel({ mode }: { mode: Mode }) {
     <DemoCard
       icon={<HeartPulse className="size-5" />}
       title="1 · Health check"
-      desc="Proves the secure round-trip. The browser calls the Cloud Function, which calls OpenAI with the server-side key and returns a tiny reply."
+      desc="Proves the secure round-trip. The browser calls the Cloud Function, which calls the configured model provider with the server-side key and returns a tiny reply."
     >
       <Button variant="tactile" size="default" onClick={run} disabled={loading}>
         {loading ? "Pinging..." : "Run health check"}
@@ -330,6 +338,8 @@ function HealthPanel({ mode }: { mode: Mode }) {
           >
             {result.ok ? "ok" : "failed"}
           </span>
+          <span className="ml-2 text-muted-foreground">provider</span>{" "}
+          <span className="font-mono text-foreground">{result.provider}</span>
           <span className="ml-2 text-muted-foreground">model</span>{" "}
           <span className="font-mono text-foreground">{result.model}</span>
           <div className="mt-1 text-muted-foreground">

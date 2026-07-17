@@ -1,7 +1,11 @@
 import { logger } from "firebase-functions"
 import { onCall } from "firebase-functions/https"
-import { Completer, createClient, openAICompleter } from "../openai"
-import { OPENAI_API_KEY, resolveModel } from "../openaiConfig"
+import { createCompleter, type Completer } from "../modelProvider"
+import {
+  AI_API_KEY,
+  resolveProviderSettings,
+  resolveTextModel,
+} from "../modelConfig"
 import { rubricFor } from "./rubrics"
 import { Rubric } from "./types"
 
@@ -101,13 +105,26 @@ export async function scoreExplanation(
 }
 
 export const polyScore = onCall(
-  { secrets: [OPENAI_API_KEY] },
+  { secrets: [AI_API_KEY] },
   async (request): Promise<ScoreResult> => {
+    const settings = resolveProviderSettings(AI_API_KEY.value(), {
+      feature: "score",
+      user_id: request.auth?.uid ?? "anonymous",
+    })
+    const model = resolveTextModel("score")
     try {
-      const completer = openAICompleter(createClient(OPENAI_API_KEY.value()))
-      return await scoreExplanation(completer, resolveModel(), request.data as ScoreArgs)
-    } catch (err) {
-      logger.error("polyScore failed", err)
+      return await scoreExplanation(
+        createCompleter(settings),
+        model,
+        request.data as ScoreArgs,
+      )
+    } catch (error) {
+      logger.error("polyScore failed", {
+        feature: "score",
+        provider: settings.provider,
+        model,
+        error: error instanceof Error ? error.name : "unknown",
+      })
       return { scores: [], weakest: null }
     }
   },

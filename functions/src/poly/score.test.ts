@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest"
 import { scoreExplanation } from "./score"
-import type { Completer } from "../openai"
+import type { Completer } from "../modelProvider"
 
 function completer(reply: string): Completer {
   return { complete: vi.fn().mockResolvedValue(reply) }
