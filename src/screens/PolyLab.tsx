@@ -254,10 +254,11 @@ function RunBanner({ mode }: { mode: Mode }) {
   return (
     <div className="mt-3 rounded-2xl border border-lilac-strong/40 bg-lilac-soft px-4 py-3 text-xs text-lilac-foreground">
       <p className="font-semibold">
-        Live mode needs the functions emulator and your model provider key.
+        Live mode needs the Functions emulator and configured model credentials.
       </p>
       <pre className="mt-2 overflow-x-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed">
-        {`printf 'AI_API_KEY="..."\\n' > functions/.secret.local
+        {`# Gateway key is read from ~/.config/truefoundry/gateway.env
+# Put only temporary direct TTS and Realtime keys in functions/.secret.local
 npm run emulators:ai
 # then, in another terminal:
 npm run gallery   # or: npm run dev`}
