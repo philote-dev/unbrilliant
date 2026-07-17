@@ -57,3 +57,6 @@ src/dev/
 
 # Cloud Functions build output
 functions/lib
+
+# Paid model evaluation output is local; only the reviewed Markdown report is tracked
+functions/.eval-results/
