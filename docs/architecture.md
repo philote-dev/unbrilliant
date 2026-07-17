@@ -15,22 +15,42 @@ saves a thin durable **progress** slice.
 
 The deterministic core never calls a model. Phase 2 layers an *optional* Poly
 tutor on top through Firebase callable functions, the single AI seam, keeping the
-OpenAI key in a server-side secret. Poly scores a learner's typed self-explanation
-at each concept checkpoint (the text loop) and gives action-grounded hints; every
-call is non-gating and falls back to the deterministic lesson on any failure.
+provider credentials in separate server-side secrets. Poly scores a learner's
+typed self-explanation at each concept checkpoint and gives action-grounded hints.
+Every call is non-gating and falls back to the deterministic lesson on failure.
 
-- **Poly voice (Chunk 5):** two more callables, `polySpeak` (OpenAI TTS, returns
-  base64 mp3) and `polyTranscribe` (OpenAI STT from base64 audio), let Poly speak
-  its checkpoint questions and accept spoken answers. The transcript feeds the
-  same scorer as typed text; the OpenAI key stays server-side (same secret). All
-  voice paths fall back to the text loop on any failure.
-- **Live voice (Realtime):** the checkpoint is a spoken conversation. Poly speaks
-  the question, then the mic opens and the learner's words stream in live. The
-  browser connects straight to OpenAI over WebRTC for streaming transcription
-  using a short-lived token minted by `polyRealtimeToken` (the real key never
-  reaches the client); the rolling transcript feeds the same scorer. Typing stays
-  available as a pull-up keyboard sheet, and any failure (no token, mic denied,
-  connection error) falls back to it.
+The browser boundary remains seven Firebase callable functions with unchanged
+names and response shapes: `polyHealthCheck`, `polyHint`, `polyScore`,
+`polyProbe`, `polySpeak`, `polyTranscribe`, and `polyRealtimeToken`.
+
+Current source assignments and evidence status:
+
+- **Text: configured gateway path, baseline smoke-tested.** Health, hints, scores,
+  and probes use `AI_API_KEY`, `AI_BASE_URL`, and the shared
+  `AI_TEXT_MODEL=openai-group/gpt-5.4-nano` baseline. The live baseline smoke
+  passed. A bounded candidate evaluation did not produce an owner-reviewed,
+  cost-reviewed selection, so no role override is configured.
+- **Batch STT: configured gateway path, compatibility smoke failed.**
+  `polyTranscribe` uses the gateway secret and
+  `AI_STT_MODEL=openai-group/whisper-1`. The generated local fixture smoke failed,
+  so the source assignment is not evidence of endpoint compatibility. The
+  callable still returns `null` on failure and the UI falls back to typed input.
+- **TTS: retained as a direct OpenAI exception.** Both catalog-present gateway
+  candidates failed the current speech endpoint request before returning audio.
+  Required format, voice, instructions, and playback gates remain unestablished.
+  `polySpeak` therefore keeps `gpt-4o-mini-tts`, voice `alloy`, and the dedicated
+  `OPENAI_TTS_API_KEY`; failures return null audio and preserve the text path.
+- **Live voice: retained as a direct OpenAI exception.** The browser connects
+  directly to OpenAI over WebRTC using a short-lived token minted by
+  `polyRealtimeToken`. The direct model is `gpt-4o-transcribe`, and only the
+  server-side `OPENAI_REALTIME_API_KEY` can mint the token. No provider master key
+  reaches the browser. Token, microphone, or connection failures fall back to
+  typed input.
+
+`AI_API_KEY`, `OPENAI_TTS_API_KEY`, and `OPENAI_REALTIME_API_KEY` are deliberately
+separate secrets. Provider mode, base URL, and model IDs are non-secret
+configuration. No production deployment or Firebase secret mutation occurred
+during the local capability evaluation.
 
 ## Tech stack
 
