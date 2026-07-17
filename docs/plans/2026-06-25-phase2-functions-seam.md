@@ -601,6 +601,9 @@ Automated tests mock OpenAI; this task proves the real round-trip once, then ope
 
 - [ ] **Step 1: Provide the secret to the local emulator**
 
+> Superseded on 2026-07-16 by the provider-neutral gateway migration. Do not use
+> the general `OPENAI_API_KEY` setup below for current environments.
+
 Create `functions/.secret.local` (gitignored via the `*.local` rule) with the real key:
 
 ```

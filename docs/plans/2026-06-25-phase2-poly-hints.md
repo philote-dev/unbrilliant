@@ -907,6 +907,9 @@ Expected: both print their OK line (the correct order is never sent to the model
 
 ## Manual verification (controller + user, needs a real key; not for the implementer)
 
+> Superseded on 2026-07-16 by the provider-neutral gateway migration. Do not use
+> the general `OPENAI_API_KEY` setup below for current environments.
+
 After the implementer is done and reviewed, verify the live hint via the emulator:
 
 ```bash

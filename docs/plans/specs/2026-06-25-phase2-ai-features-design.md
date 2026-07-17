@@ -63,6 +63,9 @@ flowchart LR
     Rubric["Server-only rubric TS"] -.-> Fn
 ```
 
+> Superseded on 2026-07-16 by the provider-neutral gateway migration. Do not use
+> the general `OPENAI_API_KEY` setup below for current environments.
+
 Hard rules this enforces:
 
 - **The GPT key never reaches the browser.** It lives as a Functions secret

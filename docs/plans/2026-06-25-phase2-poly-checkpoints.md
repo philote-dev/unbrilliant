@@ -1136,6 +1136,9 @@ Expected: both print their OK line.
 
 ## Manual verification (controller + user, needs a real key; not for the implementer)
 
+> Superseded on 2026-07-16 by the provider-neutral gateway migration. Do not use
+> the general `OPENAI_API_KEY` setup below for current environments.
+
 ```bash
 cd "<this worktree>"
 printf 'OPENAI_API_KEY="sk-...your key..."\n' > functions/.secret.local

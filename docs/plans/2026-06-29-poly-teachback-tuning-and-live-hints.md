@@ -494,6 +494,9 @@ In root `package.json` scripts, add this line after the `gallery` entry:
 ```json
     "emulators:ai": "npm --prefix functions run build && PATH=\"$(/usr/libexec/java_home -v 21+ 2>/dev/null)/bin:$PATH\" npx -y firebase-tools@latest emulators:start --only auth,firestore,functions --project demo-willow",
 ```
+> Superseded on 2026-07-16 by the provider-neutral gateway migration. Do not use
+> the general `OPENAI_API_KEY` setup below for current environments.
+
 This builds the functions to `functions/lib` (which the emulator serves) and starts auth + firestore + functions on the ports in `firebase.json` (5001 for functions). The functions read `OPENAI_API_KEY` from `functions/.secret.local` automatically.
 
 - [ ] **Step 2: Point the PolyLab Live banner at the script**

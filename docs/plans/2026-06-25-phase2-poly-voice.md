@@ -1194,6 +1194,9 @@ In the demo, leave Voice off and confirm the text loop is unchanged. In voice mo
 
 ## Manual setup notes (one-time, outside the code)
 
+> Superseded on 2026-07-16 by the provider-neutral gateway migration. Do not use
+> the general `OPENAI_API_KEY` setup below for current environments.
+
 - No new secret. `OPENAI_API_KEY` already covers audio. Optional env overrides (set in `functions/.env` for the emulator or as deploy env vars): `OPENAI_TTS_MODEL`, `OPENAI_STT_MODEL`, `OPENAI_TTS_VOICE`.
 - Voices to try for the warm Poly persona: `alloy` (default, neutral), `coral` (bright), `sage` (calm). Swap via `OPENAI_TTS_VOICE`; tone is also shaped by the `instructions` string in `speak.ts`.
 - Mic capture needs `localhost` or HTTPS (dev is `localhost`, fine) and a one-time browser permission prompt. Browser autoplay policy may block the first spoken question until a user gesture; the replay speaker button covers that case.
