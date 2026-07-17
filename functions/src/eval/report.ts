@@ -7,6 +7,7 @@ import type {
   EvalReport,
   ModelSummary,
 } from "./types"
+import type { CampaignMetrics } from "./metrics"
 
 const FEATURE_LABELS: Record<EvalFeature, string> = {
   hint: "Hint safety and format",
@@ -120,7 +121,27 @@ function isAttempt(value: unknown): value is EvalAttempt {
     value.reasons.every((reason) => typeof reason === "string") &&
     typeof value.durationMs === "number" &&
     (typeof value.inputTokens === "number" || value.inputTokens === null) &&
-    (typeof value.outputTokens === "number" || value.outputTokens === null)
+    (typeof value.outputTokens === "number" || value.outputTokens === null) &&
+    (value.costUsd === undefined ||
+      typeof value.costUsd === "number" ||
+      value.costUsd === null)
+  )
+}
+
+function isCampaignMetrics(value: unknown): value is CampaignMetrics {
+  if (!isRecord(value)) return false
+  return (
+    Number.isInteger(value.requestCount) &&
+    Number(value.requestCount) >= 0 &&
+    typeof value.inputTokens === "number" &&
+    Number.isFinite(value.inputTokens) &&
+    value.inputTokens >= 0 &&
+    typeof value.outputTokens === "number" &&
+    Number.isFinite(value.outputTokens) &&
+    value.outputTokens >= 0 &&
+    typeof value.costInUSD === "number" &&
+    Number.isFinite(value.costInUSD) &&
+    value.costInUSD >= 0
   )
 }
 
@@ -154,6 +175,9 @@ function parseReport(value: unknown): EvalReport | null {
         !Number.isInteger(value.requestCount) ||
         value.requestCount < 0)) ||
     typeof value.budgetCapUsd !== "number" ||
+    (value.campaignMetrics !== undefined &&
+      value.campaignMetrics !== null &&
+      !isCampaignMetrics(value.campaignMetrics)) ||
     !Array.isArray(value.attempts) ||
     !value.attempts.every(isAttempt) ||
     !Array.isArray(value.summaries) ||
@@ -170,7 +194,13 @@ function parseReport(value: unknown): EvalReport | null {
     requestCount:
       typeof value.requestCount === "number" ? value.requestCount : null,
     budgetCapUsd: value.budgetCapUsd,
-    attempts: value.attempts,
+    campaignMetrics: isCampaignMetrics(value.campaignMetrics)
+      ? value.campaignMetrics
+      : null,
+    attempts: value.attempts.map((attempt) => ({
+      ...attempt,
+      costUsd: typeof attempt.costUsd === "number" ? attempt.costUsd : null,
+    })),
     summaries: value.summaries,
   }
 }
@@ -260,9 +290,20 @@ export function renderMarkdownReport(reports: EvalReport[]): string {
     ? modelCosts.reduce((total, { cost }) => total + (cost ?? 0), 0)
     : null
   const costStatus =
-    totalCost === null
+    latest.campaignMetrics != null
+      ? `TrueFoundry campaign cost: ${latest.campaignMetrics.costInUSD.toFixed(4)} USD`
+      : totalCost === null
       ? "TrueFoundry reported cost: not yet synchronized"
       : `TrueFoundry reported cost: ${totalCost.toFixed(4)} USD`
+  const campaignMetricLines =
+    latest.campaignMetrics == null
+      ? []
+      : [
+          `**Campaign request count:** ${latest.campaignMetrics.requestCount}`,
+          `**Campaign input tokens:** ${latest.campaignMetrics.inputTokens}`,
+          `**Campaign output tokens:** ${latest.campaignMetrics.outputTokens}`,
+          `**Campaign cost:** ${latest.campaignMetrics.costInUSD.toFixed(4)} USD`,
+        ]
 
   return [
     "# Model Provider Evaluation",
@@ -270,11 +311,12 @@ export function renderMarkdownReport(reports: EvalReport[]): string {
     `**Run:** \`${safeInline(latest.runId)}\``,
     `**Included runs:** ${runIds}`,
     `**Campaign:** \`${safeInline(latest.campaignId)}\``,
-    "**Status:** Measured locally, pending owner review",
+    "**Status:** Evidence collection incomplete; pending metrics, owner review, and supported-format STT smoke",
     `**Request cap:** ${latest.requestCap}`,
     requestCountLine,
     `**Attempt count:** ${allAttempts.length}`,
     `**Budget cap:** ${latest.budgetCapUsd} USD`,
+    ...campaignMetricLines,
     "",
     "## Candidate decisions",
     "",

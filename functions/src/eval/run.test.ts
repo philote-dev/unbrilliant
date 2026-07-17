@@ -33,8 +33,12 @@ const HINT_FIXTURE: EvalFixture = {
 function dependencies(
   overrides: Partial<EvalRunnerDependencies> = {},
 ): EvalRunnerDependencies {
+  let metricsQueryCount = 0
   return {
-    env: { AI_API_KEY: "gateway-key-do-not-record" },
+    env: {
+      AI_API_KEY: "gateway-key-do-not-record",
+      AI_METRICS_URL: "https://metrics.test/api/svc/v1/llm-gateway/metrics/query",
+    },
     fixtures: [SCORE_FIXTURE],
     createRunId: () => "run-before-requests",
     nowIso: () => "2026-07-16T12:00:00.000Z",
@@ -46,6 +50,20 @@ function dependencies(
         '{"scores":[{"id":"P1","verdict":"covered"},{"id":"P2","verdict":"missing"},{"id":"P3","verdict":"missing"}],"weakest":"P2"}',
       ),
     }),
+    createMetricsClient: vi.fn().mockReturnValue({
+      queryCampaign: vi.fn().mockImplementation(async () => {
+        const requestCount = metricsQueryCount
+        metricsQueryCount += 1
+        return {
+          requestCount,
+          inputTokens: requestCount * 10,
+          outputTokens: requestCount * 5,
+          costInUSD: requestCount * 0.01,
+        }
+      }),
+    }),
+    sleep: vi.fn().mockResolvedValue(undefined),
+    metricsNowMs: vi.fn(() => 0),
     ensureDirectory: vi.fn().mockResolvedValue(undefined),
     writeFile: vi.fn().mockResolvedValue(undefined),
     loadCampaignReports: vi.fn().mockResolvedValue([]),
@@ -67,6 +85,34 @@ describe("parseEvalArgs", () => {
 })
 
 describe("runEvaluation", () => {
+  it("fails closed when AI_METRICS_URL is missing", async () => {
+    const deps = dependencies({
+      env: { AI_API_KEY: "gateway-key-do-not-record" },
+    })
+
+    await expect(
+      runEvaluation(["--models", "candidate"], deps),
+    ).rejects.toThrow("AI_METRICS_URL is required")
+    expect(deps.createMetricsClient).not.toHaveBeenCalled()
+    expect(deps.createCompleter).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    "Metrics API authentication failed",
+    "Metrics API unavailable",
+  ])("fails closed on preflight error: %s", async (safeMessage) => {
+    const queryCampaign = vi.fn().mockRejectedValue(new Error(safeMessage))
+    const deps = dependencies({
+      createMetricsClient: vi.fn().mockReturnValue({ queryCampaign }),
+    })
+
+    await expect(
+      runEvaluation(["--models", "candidate"], deps),
+    ).rejects.toThrow(safeMessage)
+    expect(queryCampaign).toHaveBeenCalledTimes(1)
+    expect(deps.createCompleter).not.toHaveBeenCalled()
+  })
+
   it("refuses a worst-case request plan over the cap before setup or calls", async () => {
     const createRunId = vi.fn(() => "unused-run")
     const deps = dependencies({
@@ -189,12 +235,14 @@ describe("runEvaluation", () => {
       {
         feature: "score",
         candidate: "candidate-a",
+        campaign: "campaign-reviewed",
         experiment_run: "run-before-requests",
         fixture: "score-reviewed",
       },
       {
         feature: "score",
         candidate: "candidate-a",
+        campaign: "campaign-reviewed",
         experiment_run: "run-before-requests",
         fixture: "score-reviewed",
       },
@@ -208,12 +256,15 @@ describe("runEvaluation", () => {
       budgetCapUsd: 7.5,
     })
     expect(report.attempts).toHaveLength(2)
-    expect(report.attempts.every((attempt) => attempt.inputTokens === null)).toBe(
+    expect(report.attempts.every((attempt) => attempt.inputTokens === 10)).toBe(
       true,
     )
-    expect(report.attempts.every((attempt) => attempt.outputTokens === null)).toBe(
+    expect(report.attempts.every((attempt) => attempt.outputTokens === 5)).toBe(
       true,
     )
+    expect(
+      report.attempts.every((attempt) => typeof attempt.costUsd === "number"),
+    ).toBe(true)
 
     const rawJson = JSON.stringify(writtenRawReport)
     const markdownWrite = writeFile.mock.calls.find(([path]) =>
@@ -230,6 +281,152 @@ describe("runEvaluation", () => {
       expect(rawJson).not.toContain(secret)
       expect(markdown).not.toContain(secret)
     }
+  })
+
+  it("reconciles cumulative metrics and records attempt token and cost deltas", async () => {
+    const queryCampaign = vi.fn()
+      .mockResolvedValueOnce({
+        requestCount: 10,
+        inputTokens: 100,
+        outputTokens: 50,
+        costInUSD: 1,
+      })
+      .mockResolvedValueOnce({
+        requestCount: 11,
+        inputTokens: 112,
+        outputTokens: 56,
+        costInUSD: 1.25,
+      })
+    const deps = dependencies({
+      createMetricsClient: vi.fn().mockReturnValue({ queryCampaign }),
+    })
+
+    const report = await runEvaluation(
+      [
+        "--models",
+        "candidate",
+        "--repetitions",
+        "1",
+        "--max-requests",
+        "1",
+      ],
+      deps,
+    )
+
+    expect(queryCampaign).toHaveBeenCalledTimes(2)
+    expect(report.attempts[0]).toMatchObject({
+      inputTokens: 12,
+      outputTokens: 6,
+      costUsd: 0.25,
+    })
+    expect(report.campaignMetrics).toEqual({
+      requestCount: 11,
+      inputTokens: 112,
+      outputTokens: 56,
+      costInUSD: 1.25,
+    })
+    expect(report.summaries[0]).toMatchObject({
+      inputTokens: 12,
+      outputTokens: 6,
+      reportedCostUsd: 0.25,
+    })
+  })
+
+  it("includes cumulative prior-run spend in the preflight cap check", async () => {
+    const complete = vi.fn()
+    const deps = dependencies({
+      createCompleter: vi.fn().mockReturnValue({ complete }),
+      createMetricsClient: vi.fn().mockReturnValue({
+        queryCampaign: vi.fn().mockResolvedValue({
+          requestCount: 40,
+          inputTokens: 400,
+          outputTokens: 200,
+          costInUSD: 10,
+        }),
+      }),
+    })
+
+    await expect(
+      runEvaluation(["--models", "candidate"], deps),
+    ).rejects.toThrow("Paid cost cap reached")
+    expect(deps.createCompleter).not.toHaveBeenCalled()
+    expect(complete).not.toHaveBeenCalled()
+  })
+
+  it("stops before another attempt when reconciled campaign cost reaches the cap", async () => {
+    const complete = vi.fn().mockResolvedValue(
+      '{"scores":[{"id":"P1","verdict":"covered"},{"id":"P2","verdict":"missing"},{"id":"P3","verdict":"missing"}],"weakest":"P2"}',
+    )
+    const queryCampaign = vi.fn()
+      .mockResolvedValueOnce({
+        requestCount: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        costInUSD: 9.9,
+      })
+      .mockResolvedValueOnce({
+        requestCount: 1,
+        inputTokens: 10,
+        outputTokens: 5,
+        costInUSD: 10,
+      })
+    const deps = dependencies({
+      createCompleter: vi.fn().mockReturnValue({ complete }),
+      createMetricsClient: vi.fn().mockReturnValue({ queryCampaign }),
+    })
+
+    await expect(
+      runEvaluation(
+        [
+          "--models",
+          "candidate",
+          "--repetitions",
+          "2",
+          "--max-requests",
+          "2",
+        ],
+        deps,
+      ),
+    ).rejects.toThrow("Paid cost cap reached")
+    expect(complete).toHaveBeenCalledTimes(1)
+    expect(deps.createCompleter).toHaveBeenCalledTimes(1)
+  })
+
+  it("aborts on metrics ingestion lag after a bounded timeout", async () => {
+    const complete = vi.fn().mockResolvedValue(
+      '{"scores":[{"id":"P1","verdict":"covered"},{"id":"P2","verdict":"missing"},{"id":"P3","verdict":"missing"}],"weakest":"P2"}',
+    )
+    const queryCampaign = vi.fn().mockResolvedValue({
+      requestCount: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      costInUSD: 0,
+    })
+    const deps = dependencies({
+      createCompleter: vi.fn().mockReturnValue({ complete }),
+      createMetricsClient: vi.fn().mockReturnValue({ queryCampaign }),
+      metricsNowMs: vi.fn()
+        .mockReturnValueOnce(0)
+        .mockReturnValueOnce(0)
+        .mockReturnValueOnce(5_001),
+    })
+
+    await expect(
+      runEvaluation(
+        [
+          "--models",
+          "candidate",
+          "--repetitions",
+          "2",
+          "--max-requests",
+          "2",
+        ],
+        deps,
+      ),
+    ).rejects.toThrow("Metrics synchronization timed out")
+    expect(complete).toHaveBeenCalledTimes(1)
+    expect(deps.createCompleter).toHaveBeenCalledTimes(1)
+    expect(deps.sleep).toHaveBeenCalled()
   })
 
   it("stops on provider errors without writing raw errors or partial artifacts", async () => {

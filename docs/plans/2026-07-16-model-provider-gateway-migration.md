@@ -1769,7 +1769,15 @@ git commit -m "feat(ai): add bounded feature model evaluation harness"
 
 **Files:**
 - Create: `docs/plans/2026-07-16-model-provider-evaluation.md`
-- Modify: `functions/.env.example` only if an override wins
+- Create: `functions/src/eval/metrics.ts`
+- Create: `functions/src/eval/metrics.test.ts`
+- Modify: `functions/src/eval/run.ts`
+- Modify: `functions/src/eval/run.test.ts`
+- Modify: `functions/src/eval/report.ts`
+- Modify: `functions/src/eval/report.test.ts`
+- Modify: `functions/src/eval/types.ts`
+- Modify: `functions/src/eval/validators.ts`
+- Modify: `functions/.env.example`
 - Modify: `functions/src/modelConfig.ts` only if TTS moves to the gateway
 - Modify: `functions/src/modelConfig.test.ts` only if TTS moves to the gateway
 - Modify: `functions/src/poly/speak.ts` only if TTS moves to the gateway
@@ -1791,16 +1799,22 @@ set -a
 export AI_API_KEY="$TFY_API_KEY"
 export AI_PROVIDER=truefoundry
 export AI_BASE_URL="$OPENAI_BASE_URL"
+# Set this separately to the full control-plane metrics query endpoint.
+export AI_METRICS_URL="https://control-plane.example.com/api/svc/v1/llm-gateway/metrics/query"
 set +a
 ```
 
 Confirm only presence and never print values:
 
 ```bash
-test -n "$AI_API_KEY" && test -n "$AI_BASE_URL"
+test -n "$AI_API_KEY" && test -n "$AI_BASE_URL" && test -n "$AI_METRICS_URL"
 ```
 
 Expected: exit 0 with no output.
+
+`AI_METRICS_URL` is not derived from `AI_BASE_URL`. The current local gateway
+environment does not provide the control-plane URL, so `eval:models` must fail
+closed until an operator supplies this non-secret endpoint explicitly.
 
 - [ ] **Step 2: Smoke-test baseline text and batch STT**
 
@@ -1813,16 +1827,27 @@ npm --silent --prefix functions run smoke:model -- text openai-group/gpt-5.4-nan
 Expected: JSON with `"status":"ok"`, the selected model, duration, and response byte
 count. No response text or key appears.
 
-Create a clean local STT fixture with the macOS system voice:
+Create a clean local STT fixture with protected synthetic text, then convert the
+macOS `say` output to a supported WAV. The fixture text is intentionally not
+recorded in this plan:
 
 ```bash
 mkdir -p functions/.eval-results
-say -o functions/.eval-results/poly-clean.aiff "A stack removes the newest item first because only the top item is reachable."
-npm --silent --prefix functions run smoke:model -- stt openai-group/whisper-1 functions/.eval-results/poly-clean.aiff
+test -n "$SYNTHETIC_STT_TEXT"
+say -o functions/.eval-results/poly-clean.aiff "$SYNTHETIC_STT_TEXT"
+afconvert -f WAVE -d LEI16@16000 functions/.eval-results/poly-clean.aiff functions/.eval-results/poly-clean.wav
+npm --silent --prefix functions run smoke:model -- stt openai-group/whisper-1 .eval-results/poly-clean.wav
 ```
 
 Expected: JSON with `"status":"ok"`, duration, and transcript length. The transcript
 itself is not printed.
+
+The `.eval-results/...` argument is relative to the Functions working directory
+used by `npm --prefix functions`. Do not pass
+`functions/.eval-results/...`, which resolves to a nonexistent nested path.
+
+Do not run this paid smoke until `AI_METRICS_URL` is configured and the metrics
+preflight succeeds.
 
 - [ ] **Step 3: Probe both gateway TTS candidates**
 
@@ -1856,7 +1881,9 @@ Decision:
 
 - [ ] **Step 4: Run the bounded text candidate experiment**
 
-Run one model at a time so TrueFoundry cost can be reviewed between batches:
+Run one model at a time. The runner must preflight cumulative campaign metrics
+before constructing a model client, then reconcile remote request count, token
+usage, and `costInUSD` after every fixture attempt before another paid request:
 
 ```bash
 npm --prefix functions run eval:models -- --campaign model-provider-2026-07-16 --models openai-group/gpt-5.4-nano --repetitions 3 --max-requests 100 --max-cost-usd 10
@@ -1868,11 +1895,16 @@ npm --prefix functions run eval:models -- --campaign model-provider-2026-07-16 -
 npm --prefix functions run eval:models -- --campaign model-provider-2026-07-16 --models aws-bedrock/mistral.ministral-3-3b-instruct --repetitions 3 --max-requests 100 --max-cost-usd 10
 ```
 
-After each command, use the run ID in `x-tfy-metadata` to check request count,
-token use, latency, and `llm_gateway_request_total_cost` in TrueFoundry. Stop
-before cumulative experiment cost reaches 10 USD. Do not start the next candidate
-when the remaining budget cannot cover the previous candidate's measured batch
-cost.
+Each request carries `campaign`, `experiment_run`, `feature`, `candidate`, and
+`fixture` metadata. Missing metrics configuration, authentication or endpoint
+failure, malformed values, and ingestion lag beyond the bounded poll timeout all
+abort before another paid call. The cumulative campaign cost gate includes prior
+one-model invocations.
+
+Historical note: the seven 2026-07-16 batches enforced the request cap but ran
+before monetary enforcement existed. Their actual cumulative spend remains
+unverifiable because the correct control-plane metrics URL is unavailable. Do
+not claim that those runs stayed below 10 USD.
 
 - [ ] **Step 5: Review outputs and synchronize cost**
 
@@ -1880,7 +1912,8 @@ For each model:
 
 - inspect every failed fixture by rerunning it manually in a protected session
 - review at least one passing output per feature
-- copy only aggregate TrueFoundry cost into the generated report
+- copy only synchronized aggregate TrueFoundry tokens and cost into the generated
+  report
 - remove "pending owner review" only after the owner accepts the sampled quality
 
 Apply the design thresholds:

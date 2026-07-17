@@ -13,6 +13,12 @@ import {
   type ScoreArgs,
 } from "../poly/score"
 import { EVAL_FIXTURES } from "./fixtures"
+import {
+  MetricsResponseError,
+  createTrueFoundryMetricsClient,
+  type CampaignMetrics,
+  type MetricsClient,
+} from "./metrics"
 import { loadCampaignReports, renderMarkdownReport } from "./report"
 import type {
   EvalAttempt,
@@ -30,6 +36,8 @@ const DEFAULT_CAMPAIGN = "model-provider-2026-07-16"
 const DEFAULT_REPETITIONS = 3
 const DEFAULT_REQUEST_CAP = 100
 const DEFAULT_BUDGET_CAP_USD = 10
+const METRICS_SYNC_TIMEOUT_MS = 5_000
+const METRICS_POLL_INTERVAL_MS = 250
 
 interface EvalOptions {
   models: string[]
@@ -45,7 +53,10 @@ export interface EvalRunnerDependencies {
   createRunId(): string
   nowIso(): string
   nowMs(): number
+  metricsNowMs(): number
+  sleep(durationMs: number): Promise<void>
   createCompleter(settings: ProviderSettings): Completer
+  createMetricsClient(metricsUrl: string, apiKey: string): MetricsClient
   ensureDirectory(path: string): Promise<void>
   writeFile(path: string, contents: string): Promise<void>
   loadCampaignReports(
@@ -57,6 +68,8 @@ export interface EvalRunnerDependencies {
 
 class UsageError extends Error {}
 class ConfigurationError extends Error {}
+class BudgetCapReachedError extends Error {}
+class MetricsSynchronizationError extends Error {}
 
 function positiveInteger(name: string, value: string): number {
   const parsed = Number(value)
@@ -210,6 +223,7 @@ function safeCompleter(
 function providerSettings(
   deps: EvalRunnerDependencies,
   apiKey: string,
+  campaignId: string,
   runId: string,
   model: string,
   fixture: EvalFixture,
@@ -221,10 +235,43 @@ function providerSettings(
     metadata: {
       feature: fixture.feature,
       candidate: model,
+      campaign: campaignId,
       experiment_run: runId,
       fixture: fixture.id,
     },
   }
+}
+
+async function reconcileMetrics(
+  metricsClient: MetricsClient,
+  campaignId: string,
+  expectedRequestCount: number,
+  deps: Pick<EvalRunnerDependencies, "metricsNowMs" | "sleep">,
+): Promise<CampaignMetrics> {
+  const deadline = deps.metricsNowMs() + METRICS_SYNC_TIMEOUT_MS
+  while (true) {
+    const metrics = await metricsClient.queryCampaign(campaignId)
+    if (metrics.requestCount >= expectedRequestCount) return metrics
+    if (deps.metricsNowMs() >= deadline) {
+      throw new MetricsSynchronizationError(
+        "Metrics synchronization timed out",
+      )
+    }
+    await deps.sleep(METRICS_POLL_INTERVAL_MS)
+  }
+}
+
+function metricsDelta(
+  current: CampaignMetrics,
+  previous: CampaignMetrics,
+): Pick<EvalAttempt, "inputTokens" | "outputTokens" | "costUsd"> {
+  const inputTokens = current.inputTokens - previous.inputTokens
+  const outputTokens = current.outputTokens - previous.outputTokens
+  const costUsd = current.costInUSD - previous.costInUSD
+  if (inputTokens < 0 || outputTokens < 0 || costUsd < 0) {
+    throw new MetricsResponseError("Metrics response was malformed")
+  }
+  return { inputTokens, outputTokens, costUsd }
 }
 
 function reportPaths(): {
@@ -257,11 +304,20 @@ export async function runEvaluation(
   }
   const apiKey = deps.env.AI_API_KEY?.trim()
   if (!apiKey) throw new ConfigurationError("AI_API_KEY is required")
+  const metricsUrl = deps.env.AI_METRICS_URL?.trim()
+  if (!metricsUrl) {
+    throw new ConfigurationError("AI_METRICS_URL is required")
+  }
 
   const runId = deps.createRunId()
   const startedAt = deps.nowIso()
   const paidRequests = { value: 0 }
   const attempts: EvalAttempt[] = []
+  const metricsClient = deps.createMetricsClient(metricsUrl, apiKey)
+  let campaignMetrics = await metricsClient.queryCampaign(options.campaignId)
+  if (campaignMetrics.costInUSD >= options.budgetCapUsd) {
+    throw new BudgetCapReachedError("Paid cost cap reached")
+  }
 
   for (const model of options.models) {
     for (
@@ -270,15 +326,37 @@ export async function runEvaluation(
       repetition += 1
     ) {
       for (const fixture of deps.fixtures) {
+        if (campaignMetrics.costInUSD >= options.budgetCapUsd) {
+          throw new BudgetCapReachedError("Paid cost cap reached")
+        }
+        const metricsBeforeAttempt = campaignMetrics
+        const paidRequestsBeforeAttempt = paidRequests.value
         const completer = safeCompleter(
           deps.createCompleter(
-            providerSettings(deps, apiKey, runId, model, fixture),
+            providerSettings(
+              deps,
+              apiKey,
+              options.campaignId,
+              runId,
+              model,
+              fixture,
+            ),
           ),
           options.requestCap,
           paidRequests,
         )
         const started = deps.nowMs()
         const validation = await evaluateFixture(completer, model, fixture)
+        const ended = deps.nowMs()
+        campaignMetrics = await reconcileMetrics(
+          metricsClient,
+          options.campaignId,
+          metricsBeforeAttempt.requestCount +
+            paidRequests.value -
+            paidRequestsBeforeAttempt,
+          deps,
+        )
+        const usage = metricsDelta(campaignMetrics, metricsBeforeAttempt)
         attempts.push({
           fixtureId: fixture.id,
           feature: fixture.feature,
@@ -286,9 +364,8 @@ export async function runEvaluation(
           repetition,
           passed: validation.passed,
           reasons: validation.reasons,
-          durationMs: durationMs(started, deps.nowMs()),
-          inputTokens: null,
-          outputTokens: null,
+          durationMs: durationMs(started, ended),
+          ...usage,
         })
       }
     }
@@ -302,6 +379,7 @@ export async function runEvaluation(
     requestCap: options.requestCap,
     requestCount: paidRequests.value,
     budgetCapUsd: options.budgetCapUsd,
+    campaignMetrics,
     attempts,
     summaries: summarizeAttempts(attempts),
   }
@@ -337,7 +415,12 @@ const defaultDependencies: EvalRunnerDependencies = {
   createRunId: randomUUID,
   nowIso: () => new Date().toISOString(),
   nowMs: () => performance.now(),
+  metricsNowMs: () => performance.now(),
+  sleep: (durationMs) =>
+    new Promise((resolveSleep) => setTimeout(resolveSleep, durationMs)),
   createCompleter,
+  createMetricsClient: (metricsUrl, apiKey) =>
+    createTrueFoundryMetricsClient({ metricsUrl, apiKey }),
   ensureDirectory: async (path) => {
     await mkdir(path, { recursive: true })
   },

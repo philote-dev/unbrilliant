@@ -28,13 +28,17 @@ Current source assignments and evidence status:
 - **Text: configured gateway path, baseline smoke-tested.** Health, hints, scores,
   and probes use `AI_API_KEY`, `AI_BASE_URL`, and the shared
   `AI_TEXT_MODEL=openai-group/gpt-5.4-nano` baseline. The live baseline smoke
-  passed. A bounded candidate evaluation did not produce an owner-reviewed,
-  cost-reviewed selection, so no role override is configured.
-- **Batch STT: configured gateway path, compatibility smoke failed.**
+  passed. Qwen was the only automated numerical passer, but no candidate is
+  selected because owner review and historical billed cost remain unavailable.
+  Nano remains the unchanged baseline with no role override.
+- **Batch STT: configured gateway path, supported-format smoke pending.**
   `polyTranscribe` uses the gateway secret and
-  `AI_STT_MODEL=openai-group/whisper-1`. The generated local fixture smoke failed,
-  so the source assignment is not evidence of endpoint compatibility. The
-  callable still returns `null` on failure and the UI falls back to typed input.
+  `AI_STT_MODEL=openai-group/whisper-1`. The original smoke failed locally with
+  `ENOENT` before dispatch because its path was wrong for the Functions working
+  directory. A corrected-path AIFF-C diagnostic reached the gateway but received
+  redacted HTTP 400 because AIFF is unsupported. Compatibility remains pending a
+  WAV or browser-format smoke. The callable still returns `null` on failure and
+  the UI falls back to typed input.
 - **TTS: retained as a direct OpenAI exception.** Both catalog-present gateway
   candidates failed the current speech endpoint request before returning audio.
   Required format, voice, instructions, and playback gates remain unestablished.
@@ -49,8 +53,10 @@ Current source assignments and evidence status:
 
 `AI_API_KEY`, `OPENAI_TTS_API_KEY`, and `OPENAI_REALTIME_API_KEY` are deliberately
 separate secrets. Provider mode, base URL, and model IDs are non-secret
-configuration. No production deployment or Firebase secret mutation occurred
-during the local capability evaluation.
+configuration. The opt-in evaluator additionally requires the explicit
+non-secret `AI_METRICS_URL`; it fails closed rather than deriving a control-plane
+URL from the gateway base URL. No production deployment or Firebase secret
+mutation occurred during the local capability evaluation.
 
 ## Tech stack
 

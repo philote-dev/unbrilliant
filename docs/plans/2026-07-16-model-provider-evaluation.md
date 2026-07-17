@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-16
 **Campaign:** `model-provider-2026-07-16`
-**Status:** Aggregate evidence reviewed; owner quality and cost review pending
+**Status:** Evidence collection incomplete and blocked
 **Scope:** Local opt-in gateway smoke and bounded synthetic-fixture evaluation
 
 No credential, request header, fixture input, learner text, model output,
@@ -22,9 +22,14 @@ or application compatibility.
 - Baseline text, `openai-group/gpt-5.4-nano`: smoke-tested successfully through
   the configured gateway. The response was non-empty at 4 bytes and completed in
   894 ms.
-- Batch STT, `openai-group/whisper-1`: smoke-tested with a generated local AIFF
-  fixture. The command failed with the redacted class `Error` after 1 ms. No
-  transcript was returned. Gateway STT compatibility is not established.
+- Batch STT, `openai-group/whisper-1`: the recorded command failed locally with
+  `Error`, code `ENOENT`, before network dispatch because
+  `npm --prefix functions` used the Functions working directory while the
+  argument still began with `functions/.eval-results/`. A protected
+  corrected-path AIFF-C diagnostic reached the gateway and returned redacted
+  `BadRequestError`, HTTP 400, code `400`, type `invalid_request_error`, because
+  AIFF is unsupported. Compatibility for supported WAV, WebM, Ogg, MP4, or MP3
+  input remains pending.
 - TTS, `gemini-group/gemini-2.5-flash-preview-tts`: endpoint request failed with
   the redacted class `BadRequestError` after 497 ms.
 - TTS, `gemini-group/gemini-2.5-pro-preview-tts`: endpoint request failed with the
@@ -32,9 +37,11 @@ or application compatibility.
 
 ## Bounded text experiment
 
-Each available model ran alone with three repetitions, a 100-request cap, and a
-10 USD command budget cap. The harness made 134 actual requests for 126 fixture
-attempts. The command budget is a safety bound, not observed spend.
+Each available model ran alone with three repetitions and a 100-request cap. The
+harness made 134 actual requests for 126 fixture attempts. The
+`--max-cost-usd 10` value was parsed and recorded but not enforced during these
+seven historical batches. Actual spend remains unverifiable, and this report does
+not claim that cumulative spend stayed below 10 USD.
 
 Included runs:
 
@@ -91,11 +98,18 @@ cost.
 
 ## Cost and selection status
 
-The harness cannot read TrueFoundry billed-cost metrics. Token usage and reported
-cost were unavailable for every run. No cost synchronization or cost-based
-ranking is claimed.
+The completed runs did not capture token usage or billed cost. A later protected
+schema probe confirmed numeric token-usage fields in successful gateway
+responses, but no monetary cost field. The documented TrueFoundry metrics API can
+provide campaign request count, input tokens, output tokens, and `costInUSD`, but
+the correct control-plane endpoint is not available in the current environment.
 
-No owner quality or cost acceptance occurred in this task. Therefore:
+The evaluator now requires an explicit non-secret `AI_METRICS_URL`, preflights
+cumulative campaign spend, and reconciles metrics after each fixture attempt.
+It fails closed until an operator supplies the full endpoint. Historical cost is
+still unsynchronized, so no cost-based ranking is claimed.
+
+No owner quality or cost acceptance occurred. Therefore:
 
 - no candidate is labeled selected
 - `AI_TEXT_MODEL=openai-group/gpt-5.4-nano` remains the baseline

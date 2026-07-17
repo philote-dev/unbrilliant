@@ -5,6 +5,57 @@ import { describe, expect, it } from "vitest"
 import { loadCampaignReports, renderMarkdownReport } from "./report"
 
 describe("renderMarkdownReport", () => {
+  it("renders synchronized campaign tokens and cost without sensitive fields", () => {
+    const markdown = renderMarkdownReport([
+      {
+        campaignId: "campaign-reviewed",
+        runId: "run-reviewed",
+        startedAt: "2026-07-16T12:00:00.000Z",
+        models: ["candidate-a"],
+        requestCap: 100,
+        requestCount: 1,
+        budgetCapUsd: 10,
+        campaignMetrics: {
+          requestCount: 8,
+          inputTokens: 120,
+          outputTokens: 30,
+          costInUSD: 0.75,
+        },
+        attempts: [
+          {
+            fixtureId: "score-a",
+            feature: "score",
+            model: "candidate-a",
+            repetition: 1,
+            passed: true,
+            reasons: [],
+            durationMs: 120,
+            inputTokens: 20,
+            outputTokens: 5,
+            costUsd: 0.15,
+          },
+        ],
+        summaries: [
+          {
+            model: "candidate-a",
+            attempts: 1,
+            passed: 1,
+            passRate: 1,
+            p95DurationMs: 120,
+            inputTokens: 20,
+            outputTokens: 5,
+            reportedCostUsd: 0.15,
+          },
+        ],
+      },
+    ])
+
+    expect(markdown).toContain("**Campaign request count:** 8")
+    expect(markdown).toContain("**Campaign input tokens:** 120")
+    expect(markdown).toContain("**Campaign output tokens:** 30")
+    expect(markdown).toContain("**Campaign cost:** 0.7500 USD")
+  })
+
   it("renders only reviewed aggregate fields and threshold decisions", () => {
     const unsafeSentinels = {
       apiKey: "sk-test-do-not-render",

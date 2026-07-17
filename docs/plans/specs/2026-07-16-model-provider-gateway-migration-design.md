@@ -1,28 +1,26 @@
 # Model Provider Gateway Migration Design
 
 **Date:** 2026-07-16
-**Status:** Approved, implementation evidence recorded; owner review pending
+**Status:** Evidence collection incomplete and blocked
 **Current target:** TrueFoundry AI Gateway
 **Architectural constraint:** Keep provider selection reversible
 
 ## Summary
 
-Willow's optional Poly layer currently sends every model request to OpenAI. This
-design moves supported requests to the existing TrueFoundry AI Gateway catalog
-without making the product architecture depend on TrueFoundry. Feature code will
-continue to depend on small capability interfaces for completion, speech, batch
-transcription, and Realtime token minting.
+Willow's optional Poly source routes text generation and batch transcription
+through a provider-neutral seam configured for the TrueFoundry AI Gateway. Text
+uses the unchanged `openai-group/gpt-5.4-nano` baseline. Batch STT is configured
+for `openai-group/whisper-1`, but supported-format compatibility remains pending.
 
-The first working release will use one fast, inexpensive gateway text model for
-health checks, hints, scoring, and probes. A controlled evaluation harness will
-then compare additional gateway models and add feature-specific assignments only
-when measured quality, latency, or cost justify the split.
+TTS and Realtime remain separate direct OpenAI exceptions with dedicated secrets.
+Feature code depends on the `Completer`, `Speaker`, `Transcriber`, and
+`RealtimeTokenMinter` capability interfaces rather than concrete providers.
 
-Batch transcription will move through the gateway after a compatibility smoke
-test. Text-to-speech will move only after a gateway model proves compatible with
-the application's required request and response behavior. OpenAI Realtime remains
-a temporary direct path until the gateway can preserve its browser security,
-streaming protocol, and latency.
+Seven text candidates have automated measurements. Qwen is the only automated
+numerical passer, but no model is selected because owner quality review and
+verified billed-cost evidence remain unavailable. Evidence collection is blocked
+until an operator supplies the explicit TrueFoundry control-plane metrics URL and
+the supported-format STT smoke can run behind the enforced cost gate.
 
 ## Goals
 
@@ -52,7 +50,8 @@ streaming protocol, and latency.
 
 ### Text generation
 
-The following Firebase callable functions use `gpt-4o-mini` through
+The following Firebase callable functions use the configured gateway through
+`modelProvider.ts`, `modelConfig.ts`, and
 `client.chat.completions.create`:
 
 - `polyHealthCheck`
@@ -60,19 +59,24 @@ The following Firebase callable functions use `gpt-4o-mini` through
 - `polyScore`
 - `polyProbe`
 
-The shared implementation is in `functions/src/openai.ts`. Model resolution is in
-`functions/src/openaiConfig.ts`.
+The default source assignment is
+`AI_TEXT_MODEL=openai-group/gpt-5.4-nano`. Optional role-specific configuration
+falls back to that baseline. The former `openai.ts` and `openaiConfig.ts` source
+names no longer exist.
 
 ### Text-to-speech
 
-`polySpeak` uses `gpt-4o-mini-tts`, voice `alloy`, and OpenAI's
+`polySpeak` remains direct and uses `gpt-4o-mini-tts`, voice `alloy`, the
+dedicated `OPENAI_TTS_API_KEY`, and OpenAI's
 `audio.speech.create` endpoint. It requests mp3 output and may send a
 provider-specific `instructions` field.
 
 ### Batch speech-to-text
 
-`polyTranscribe` uses `gpt-4o-mini-transcribe` through
-`audio.transcriptions.create`.
+`polyTranscribe` uses `AI_API_KEY`, the configured gateway provider, and
+`AI_STT_MODEL=openai-group/whisper-1` through
+`audio.transcriptions.create`. The source path is configured, but a
+supported-format live smoke has not passed.
 
 ### Live speech-to-text
 
@@ -81,8 +85,8 @@ provider-specific `instructions` field.
 posts WebRTC SDP directly to `/v1/realtime/calls` with the short-lived token and
 consumes OpenAI-specific transcription events.
 
-This is the only browser-to-provider path. The master provider key remains in
-Firebase Functions.
+This is the only browser-to-provider path. The dedicated
+`OPENAI_REALTIME_API_KEY` remains in Firebase Functions.
 
 ### Existing capability boundaries
 
@@ -108,9 +112,9 @@ All credential values are intentionally redacted.
   Firebase web configuration.
 - `functions/.secret.local` contains the same direct OpenAI private key as the
   root `.env`.
-- Production Functions declare and expect a Firebase secret named
-  `OPENAI_API_KEY`. Its deployed value was not retrieved during this audit. The
-  migration must rotate it without printing it into logs or documentation.
+- Current source declares `AI_API_KEY`, `OPENAI_TTS_API_KEY`, and
+  `OPENAI_REALTIME_API_KEY` as separate Firebase secrets. Their deployed values
+  were not retrieved during this audit.
 - The Firebase web API key is public application configuration. It is not a model
   provider secret and is outside this migration.
 - A current tracked-tree and git-history prefix scan found no committed private
@@ -154,11 +158,14 @@ performed as part of Task 7.
   selected because owner quality review and billed-cost metrics remain
   unavailable. The configured `AI_TEXT_MODEL` baseline remains
   `openai-group/gpt-5.4-nano`, with no role override.
-- **Batch STT gateway path: smoke-tested.** A live
-  `openai-group/whisper-1` request using the generated local AIFF fixture failed
-  with the redacted class `Error` after 1 ms. The source path remains configured
-  for the gateway, but compatibility is not established and the capability is
-  not labeled selected or deployed.
+- **Batch STT gateway path: pending supported-format smoke.** The original command
+  failed locally with `ENOENT` because `npm --prefix functions` changed the
+  working directory while the argument still began with
+  `functions/.eval-results/`. It did not reach the gateway. A protected
+  corrected-path AIFF-C diagnostic reached the transcription endpoint and
+  returned redacted HTTP 400, code `400`, type `invalid_request_error`, because
+  AIFF is unsupported. This does not establish failure for the browser-supported
+  WAV, WebM, Ogg, MP4, or MP3 formats. STT is not selected or deployed.
 - **TTS: retained as direct exception.** Both catalog-present Gemini TTS
   candidates failed the current OpenAI-shaped speech endpoint request with the
   redacted class `BadRequestError`. Neither produced evidence for non-empty
@@ -176,15 +183,13 @@ The aggregate evaluation evidence and run IDs are recorded in
 
 ### Public seam
 
-The application-level model system will use neutral names. Two focused modules
-are sufficient:
+The application-level model system uses neutral names in two focused modules:
 
 - `modelProvider.ts` owns the capability contracts and provider construction.
 - `modelConfig.ts` owns provider, endpoint, credential, model, and voice
   resolution.
 
-The exact final file split may retain existing files when that reduces churn, but
-callables must import only provider-neutral names. Feature modules must not import
+Callables import only provider-neutral names. Feature modules must not import
 provider SDKs or mention TrueFoundry, OpenAI, or concrete model IDs.
 
 No public type or top-level system will be named after OpenAI or TrueFoundry.
@@ -193,24 +198,27 @@ they accurately describe a protocol.
 
 ### Provider construction
 
-For the initial migration, the provider seam configures the existing SDK with:
+The provider seam configures the existing SDK with:
 
 - a server-side API key
 - a configurable base URL
 - a configured model ID for the requested role
 - optional gateway request metadata
 
-TrueFoundry and direct OpenAI both support the current OpenAI-shaped text and
-audio client surface for documented endpoints. A later provider with a different
-wire format will require a small translation inside `modelProvider.ts` for the
-capability it implements. Poly callables and browser code will remain unchanged.
+TrueFoundry and direct OpenAI support the current OpenAI-shaped text surface.
+Audio capability is endpoint- and format-specific: TTS remains direct, and
+gateway STT still requires a supported-format smoke. A later provider with a
+different wire format requires a contained translation inside `modelProvider.ts`
+for the capability it implements. Poly callables and browser code remain
+unchanged.
 
 ### Configuration
 
-The target configuration is:
+The current source configuration is:
 
 - `AI_PROVIDER`
 - `AI_BASE_URL`
+- `AI_METRICS_URL`, the explicit non-secret full control-plane metrics endpoint
 - `AI_API_KEY` as a Firebase secret
 - `AI_TEXT_MODEL`
 - optional `AI_HINT_MODEL`
@@ -219,6 +227,7 @@ The target configuration is:
 - `AI_TTS_MODEL`
 - `AI_STT_MODEL`
 - `AI_TTS_VOICE`
+- temporary `OPENAI_TTS_API_KEY` as a Firebase secret
 - temporary `OPENAI_REALTIME_API_KEY` as a Firebase secret
 - temporary `OPENAI_REALTIME_MODEL`
 
@@ -231,7 +240,7 @@ Only credentials use secret storage.
 
 ### Target data flow
 
-Supported paths:
+Configured text and batch STT source paths:
 
 ```text
 Browser feature
@@ -239,24 +248,26 @@ Browser feature
   -> neutral capability interface
   -> configured model provider
   -> TrueFoundry gateway
-  -> selected gateway model
+  -> configured baseline model
 ```
 
-Temporary Realtime path:
+Direct TTS and Realtime exceptions:
 
 ```text
-Browser microphone
-  -> Firebase Realtime token callable
-  -> dedicated direct OpenAI Realtime secret
-  -> short-lived browser token
-  -> direct OpenAI WebRTC session
+Browser -> polySpeak -> dedicated direct TTS secret -> OpenAI speech endpoint
+Browser microphone -> polyRealtimeToken -> dedicated direct Realtime secret
+  -> short-lived browser token -> direct OpenAI WebRTC session
 ```
 
 The seven browser callable names and response shapes do not change.
 
-## Initial feature-to-model assignments
+## Measured feature-to-model states
 
-These are experiment starting points, not final claims.
+These are measured or configured states, not model selections.
+
+Qwen was the only candidate to clear all automated numerical gates. Nano remains
+the unchanged source baseline. Neither is selected because historical billed cost
+is unverifiable and owner quality review is pending.
 
 ### Health check
 
@@ -394,13 +405,27 @@ are not preferred for latency-sensitive hints or probes.
 - Use deterministic settings where the provider supports them.
 - Run each text fixture three times per candidate to expose instability.
 - Limit concurrency to avoid accidental rate spikes.
-- Apply a default maximum experiment budget of 10 USD per run. Raising the limit
-  requires an explicit command-line value.
+- Require an explicit `AI_METRICS_URL` pointing to the full TrueFoundry
+  control-plane metrics query endpoint. Never derive it from `AI_BASE_URL`.
+- Query cumulative campaign metrics before model construction. Fail closed on
+  missing configuration, authentication or endpoint failure, malformed values,
+  or unavailable metrics.
+- Reconcile remote campaign request count, input tokens, output tokens, and
+  `costInUSD` after each fixture attempt before another paid call. Poll only for
+  a bounded interval when ingestion lags.
+- Stop before the next fixture when cumulative campaign cost reaches the
+  `--max-cost-usd` cap. Prior one-model invocations with the same campaign count
+  toward the cap.
 - Apply a request-count cap and a per-request timeout.
-- Tag each request with string-valued `x-tfy-metadata` fields for feature,
-  candidate, experiment run, and fixture.
+- Tag each request with string-valued `x-tfy-metadata` fields for campaign,
+  feature, candidate, experiment run, and fixture.
 - Enable strict OpenAI compatibility for gateway requests where supported.
 - Record retries separately rather than hiding them in aggregate latency.
+
+Historical evidence caveat: the seven completed 2026-07-16 batches enforced the
+request cap, but their monetary cap was inert. Actual spend remains unverifiable
+because the correct control-plane metrics URL is unavailable. No sub-10 USD
+compliance claim is made.
 
 ### Outputs
 
@@ -416,6 +441,10 @@ The evaluation report records:
 - token usage when returned
 - estimated or reported cost when available
 - redacted error category
+
+The completed seven runs did not capture token usage even though a later schema
+probe confirmed numeric token fields in successful gateway responses. Future
+runs record only synchronized aggregate token and cost data from the metrics API.
 
 Reports must not contain credentials, authorization headers, production learner
 data, or raw ephemeral tokens.
@@ -436,27 +465,31 @@ baseline on this rule.
 
 ### Phase 1: Credential separation
 
-- Add the generic gateway secret used by text, TTS, and batch STT.
-- Add a dedicated direct secret for the temporary Realtime path.
+- Source now declares the generic gateway secret used by text and batch STT.
+- Source now declares dedicated direct TTS and Realtime secrets.
 - Keep `~/.config/truefoundry/gateway.env` as the local source of truth for the
   gateway credential.
-- Remove the direct OpenAI key from root `.env`.
+- Local legacy OpenAI key cleanup and deployed secret verification remain
+  incomplete.
 - Update ignored emulator secret handling without committing a credential.
 - Confirm secret bindings per callable.
 
 ### Phase 2: Neutral provider seam
 
-- Extract neutral provider construction and model configuration.
-- Add base URL and provider selection.
-- Add baseline and optional role-specific model resolution.
-- Keep the current capability contracts and callable response shapes.
-- Update existing unit tests around the neutral seam.
+- Neutral provider construction and model configuration are implemented in
+  `modelProvider.ts` and `modelConfig.ts`.
+- Base URL, provider selection, baseline, and optional role-specific resolution
+  are implemented.
+- Capability contracts and callable response shapes remain unchanged.
+- Unit tests cover the neutral seam.
 
 ### Phase 3: Gateway compatibility smoke
 
 - Text completion was smoke-tested successfully with the initial baseline.
-- Multipart batch transcription with Whisper was smoke-tested but failed; gateway
-  compatibility remains unestablished.
+- The original STT smoke failed locally with `ENOENT` before network dispatch.
+  A corrected-path AIFF-C diagnostic reached the gateway and received redacted
+  HTTP 400 because AIFF is unsupported. A supported WAV or browser-format smoke
+  is still pending.
 - Both listed TTS candidates were probed and failed the current endpoint request.
   TTS remains a direct exception.
 - Verify request metadata, strict compatibility, timeouts, and safe error logs.
@@ -464,8 +497,10 @@ baseline on this rule.
 ### Phase 4: Feature evaluation
 
 - The opt-in fixture runner is built.
-- All seven catalog-present candidates completed three repetitions within the
-  approved per-run request and budget caps.
+- All seven catalog-present candidates completed three repetitions within their
+  request caps. The monetary cap was not enforced for those historical batches.
+- Fail-closed cumulative campaign cost enforcement is now implemented, but
+  future execution remains blocked until `AI_METRICS_URL` is supplied.
 - Aggregate evidence is reviewed. Protected owner output review and billed-cost
   review remain pending.
 - No candidate is selected until those reviews occur.
@@ -611,7 +646,8 @@ integration suite, and canary monitoring before credential retirement.
 ### Experiments can create uncontrolled spend
 
 Mitigation: require explicit candidate lists, request caps, concurrency limits,
-timeouts, and a default per-run budget ceiling.
+timeouts, and fail-closed cumulative campaign cost reconciliation through the
+explicit control-plane metrics endpoint.
 
 ### A generic abstraction can grow beyond the need
 
@@ -621,7 +657,10 @@ schemas without a concrete provider requirement.
 
 ## Acceptance criteria
 
-The migration is complete when:
+Current completion status: incomplete and blocked on the metrics URL, owner
+quality review, and a supported-format STT smoke.
+
+The migration is complete only when:
 
 - Every model-backed feature has a documented current provider and model.
 - Text features pass their quality, safety, latency, and cost gates through the
