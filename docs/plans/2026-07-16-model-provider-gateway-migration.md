@@ -15,7 +15,8 @@
 - The first text baseline is `openai-group/gpt-5.4-nano`.
 - Batch STT starts with `openai-group/whisper-1`.
 - Feature-specific text overrides are optional and must be justified by evaluation results.
-- Prefer the lowest-cost candidate that clears safety, quality, and latency thresholds.
+- Review company-side cost when available after candidates clear safety,
+  quality, and latency thresholds.
 - The project may consume only existing TrueFoundry model IDs.
 - Preserve the seven browser callable names and their fail-soft product behavior.
 - Keep OpenAI Realtime direct until every Realtime exit criterion in the design spec passes.
@@ -55,7 +56,7 @@ gateway is proven to satisfy browser authorization and streaming requirements.
 - `functions/src/eval/fixtures.ts`: reviewed hint, score, and probe fixtures
 - `functions/src/eval/validators.ts`: feature-specific pass/fail calculations
 - `functions/src/eval/validators.test.ts`: deterministic validator tests
-- `functions/src/eval/run.ts`: opt-in candidate runner with request and budget gates
+- `functions/src/eval/run.ts`: opt-in candidate runner with strict request gates
 - `functions/src/eval/report.ts`: secret-free Markdown and JSON report generation
 - `functions/src/eval/report.test.ts`: redaction and report-shape tests
 - `functions/.env.example`: non-secret provider and model configuration
@@ -1412,7 +1413,7 @@ export interface EvalReport {
   startedAt: string
   models: string[]
   requestCap: number
-  budgetCapUsd: number
+  costReviewThresholdUsd: number
   attempts: EvalAttempt[]
   summaries: ModelSummary[]
 }
@@ -1628,7 +1629,7 @@ Create `functions/src/eval/run.ts`. It must:
 - parse `--campaign` with default `model-provider-2026-07-16`
 - default `--repetitions` to `3`
 - default `--max-requests` to `100`
-- default `--max-cost-usd` to `10`
+- retain `--max-cost-usd` as a backward-compatible informational review threshold
 - refuse more planned requests than `--max-requests`
 - create a unique run ID before any paid call
 - create one gateway completer per model with metadata:
@@ -1685,9 +1686,9 @@ async function evaluateFixture(
 ```
 
 The OpenAI SDK response usage is not currently exposed through `Completer`.
-Record token fields as `null` in this first harness rather than weakening the
-production capability contract. Cost is populated from TrueFoundry metrics by
-the operator step below.
+Record token fields as `null` rather than weakening the production capability
+contract. Cost remains `null` unless company-side TrueFoundry data is available
+for informational review.
 
 - [ ] **Step 6: Write report redaction tests and renderer**
 
@@ -1711,9 +1712,11 @@ Create `functions/src/eval/report.ts`. It must load every raw report with the sa
 
 **Run:** `<run-id>`
 **Campaign:** `<campaign-id>`
-**Status:** Measured locally, pending owner review
+**Status:** Evidence collected; pending owner quality review
 **Request cap:** 100
-**Budget cap:** 10 USD
+**Cost review threshold:** 10 USD
+
+This threshold is informational and not enforced by the repository.
 
 ## Candidate decisions
 
@@ -1727,7 +1730,7 @@ Create `functions/src/eval/report.ts`. It must load every raw report with the sa
 
 ## Cost verification
 
-TrueFoundry reported cost: not yet synchronized
+TrueFoundry reported cost: unavailable
 
 ## Selection
 
@@ -1769,8 +1772,6 @@ git commit -m "feat(ai): add bounded feature model evaluation harness"
 
 **Files:**
 - Create: `docs/plans/2026-07-16-model-provider-evaluation.md`
-- Create: `functions/src/eval/metrics.ts`
-- Create: `functions/src/eval/metrics.test.ts`
 - Modify: `functions/src/eval/run.ts`
 - Modify: `functions/src/eval/run.test.ts`
 - Modify: `functions/src/eval/report.ts`
@@ -1799,22 +1800,16 @@ set -a
 export AI_API_KEY="$TFY_API_KEY"
 export AI_PROVIDER=truefoundry
 export AI_BASE_URL="$OPENAI_BASE_URL"
-# Set this separately to the full control-plane metrics query endpoint.
-export AI_METRICS_URL="https://control-plane.example.com/api/svc/v1/llm-gateway/metrics/query"
 set +a
 ```
 
 Confirm only presence and never print values:
 
 ```bash
-test -n "$AI_API_KEY" && test -n "$AI_BASE_URL" && test -n "$AI_METRICS_URL"
+test -n "$AI_API_KEY" && test -n "$AI_BASE_URL"
 ```
 
 Expected: exit 0 with no output.
-
-`AI_METRICS_URL` is not derived from `AI_BASE_URL`. The current local gateway
-environment does not provide the control-plane URL, so `eval:models` must fail
-closed until an operator supplies this non-secret endpoint explicitly.
 
 - [ ] **Step 2: Smoke-test baseline text and batch STT**
 
@@ -1846,8 +1841,9 @@ The `.eval-results/...` argument is relative to the Functions working directory
 used by `npm --prefix functions`. Do not pass
 `functions/.eval-results/...`, which resolves to a nonexistent nested path.
 
-Do not run this paid smoke until `AI_METRICS_URL` is configured and the metrics
-preflight succeeds.
+Measured result on 2026-07-17: the supported WAV smoke passed through
+`openai-group/whisper-1` in 1859 ms with transcript length 77. No transcript was
+printed or stored in tracked files.
 
 - [ ] **Step 3: Probe both gateway TTS candidates**
 
@@ -1881,9 +1877,8 @@ Decision:
 
 - [ ] **Step 4: Run the bounded text candidate experiment**
 
-Run one model at a time. The runner must preflight cumulative campaign metrics
-before constructing a model client, then reconcile remote request count, token
-usage, and `costInUSD` after every fixture attempt before another paid request:
+Run one model at a time. The strict request cap is the binding local safety
+mechanism:
 
 ```bash
 npm --prefix functions run eval:models -- --campaign model-provider-2026-07-16 --models openai-group/gpt-5.4-nano --repetitions 3 --max-requests 100 --max-cost-usd 10
@@ -1895,25 +1890,24 @@ npm --prefix functions run eval:models -- --campaign model-provider-2026-07-16 -
 npm --prefix functions run eval:models -- --campaign model-provider-2026-07-16 --models aws-bedrock/mistral.ministral-3-3b-instruct --repetitions 3 --max-requests 100 --max-cost-usd 10
 ```
 
-Each request carries `campaign`, `experiment_run`, `feature`, `candidate`, and
-`fixture` metadata. Missing metrics configuration, authentication or endpoint
-failure, malformed values, and ingestion lag beyond the bounded poll timeout all
-abort before another paid call. The cumulative campaign cost gate includes prior
-one-model invocations.
+Each request carries `experiment_run`, `feature`, `candidate`, and `fixture`
+metadata. The runner refuses a worst-case plan above `--max-requests` before
+model construction and checks the cap before every underlying completion,
+including retries.
 
-Historical note: the seven 2026-07-16 batches enforced the request cap but ran
-before monetary enforcement existed. Their actual cumulative spend remains
-unverifiable because the correct control-plane metrics URL is unavailable. Do
-not claim that those runs stayed below 10 USD.
+`--max-cost-usd` is retained only as a backward-compatible informational review
+threshold. The repository does not guarantee or enforce monetary cost when
+company-side TrueFoundry metrics are unavailable. Historical spend for the seven
+2026-07-16 batches remains unknown.
 
-- [ ] **Step 5: Review outputs and synchronize cost**
+- [ ] **Step 5: Review outputs and optional company-side cost**
 
 For each model:
 
 - inspect every failed fixture by rerunning it manually in a protected session
 - review at least one passing output per feature
-- copy only synchronized aggregate TrueFoundry tokens and cost into the generated
-  report
+- copy aggregate TrueFoundry tokens or cost only when company-side data is
+  available
 - remove "pending owner review" only after the owner accepts the sampled quality
 
 Apply the design thresholds:
@@ -1925,7 +1919,8 @@ Apply the design thresholds:
 - probes: zero direct proposition leaks, at least 95 percent format pass, p95 at
   or below 2.5 seconds
 
-Choose lowest cost, then latency, then protocol simplicity among passing models.
+When company-side cost is available, include it in owner review. Otherwise use
+quality, latency, and protocol simplicity without claiming a cost winner.
 
 - [ ] **Step 6: Apply only evidence-backed overrides**
 

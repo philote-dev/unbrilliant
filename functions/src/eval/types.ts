@@ -1,5 +1,3 @@
-import type { CampaignMetrics } from "./metrics"
-
 export type EvalFeature = "hint" | "score" | "probe"
 
 export interface EvalFixture {
@@ -19,7 +17,6 @@ export interface EvalAttempt {
   durationMs: number
   inputTokens: number | null
   outputTokens: number | null
-  costUsd?: number | null
 }
 
 export interface ModelSummary {
@@ -40,8 +37,9 @@ export interface EvalReport {
   models: string[]
   requestCap: number
   requestCount: number | null
-  budgetCapUsd: number
-  campaignMetrics: CampaignMetrics | null
+  costReviewThresholdUsd: number
+  /** Legacy raw-report field accepted by the loader only. */
+  budgetCapUsd?: number
   attempts: EvalAttempt[]
   summaries: ModelSummary[]
 }

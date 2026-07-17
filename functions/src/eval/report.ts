@@ -7,7 +7,6 @@ import type {
   EvalReport,
   ModelSummary,
 } from "./types"
-import type { CampaignMetrics } from "./metrics"
 
 const FEATURE_LABELS: Record<EvalFeature, string> = {
   hint: "Hint safety and format",
@@ -103,6 +102,14 @@ function latestReport(reports: EvalReport[]): EvalReport {
   return [...reports].sort((a, b) => a.startedAt.localeCompare(b.startedAt)).at(-1)!
 }
 
+function costReviewThreshold(report: EvalReport): number {
+  if (typeof report.costReviewThresholdUsd === "number") {
+    return report.costReviewThresholdUsd
+  }
+  if (typeof report.budgetCapUsd === "number") return report.budgetCapUsd
+  throw new Error("Evaluation report is missing its cost review threshold")
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null
 }
@@ -121,27 +128,7 @@ function isAttempt(value: unknown): value is EvalAttempt {
     value.reasons.every((reason) => typeof reason === "string") &&
     typeof value.durationMs === "number" &&
     (typeof value.inputTokens === "number" || value.inputTokens === null) &&
-    (typeof value.outputTokens === "number" || value.outputTokens === null) &&
-    (value.costUsd === undefined ||
-      typeof value.costUsd === "number" ||
-      value.costUsd === null)
-  )
-}
-
-function isCampaignMetrics(value: unknown): value is CampaignMetrics {
-  if (!isRecord(value)) return false
-  return (
-    Number.isInteger(value.requestCount) &&
-    Number(value.requestCount) >= 0 &&
-    typeof value.inputTokens === "number" &&
-    Number.isFinite(value.inputTokens) &&
-    value.inputTokens >= 0 &&
-    typeof value.outputTokens === "number" &&
-    Number.isFinite(value.outputTokens) &&
-    value.outputTokens >= 0 &&
-    typeof value.costInUSD === "number" &&
-    Number.isFinite(value.costInUSD) &&
-    value.costInUSD >= 0
+    (typeof value.outputTokens === "number" || value.outputTokens === null)
   )
 }
 
@@ -174,10 +161,8 @@ function parseReport(value: unknown): EvalReport | null {
       (typeof value.requestCount !== "number" ||
         !Number.isInteger(value.requestCount) ||
         value.requestCount < 0)) ||
-    typeof value.budgetCapUsd !== "number" ||
-    (value.campaignMetrics !== undefined &&
-      value.campaignMetrics !== null &&
-      !isCampaignMetrics(value.campaignMetrics)) ||
+    (typeof value.costReviewThresholdUsd !== "number" &&
+      typeof value.budgetCapUsd !== "number") ||
     !Array.isArray(value.attempts) ||
     !value.attempts.every(isAttempt) ||
     !Array.isArray(value.summaries) ||
@@ -193,14 +178,11 @@ function parseReport(value: unknown): EvalReport | null {
     requestCap: value.requestCap,
     requestCount:
       typeof value.requestCount === "number" ? value.requestCount : null,
-    budgetCapUsd: value.budgetCapUsd,
-    campaignMetrics: isCampaignMetrics(value.campaignMetrics)
-      ? value.campaignMetrics
-      : null,
-    attempts: value.attempts.map((attempt) => ({
-      ...attempt,
-      costUsd: typeof attempt.costUsd === "number" ? attempt.costUsd : null,
-    })),
+    costReviewThresholdUsd:
+      typeof value.costReviewThresholdUsd === "number"
+        ? value.costReviewThresholdUsd
+        : Number(value.budgetCapUsd),
+    attempts: value.attempts,
     summaries: value.summaries,
   }
 }
@@ -290,20 +272,9 @@ export function renderMarkdownReport(reports: EvalReport[]): string {
     ? modelCosts.reduce((total, { cost }) => total + (cost ?? 0), 0)
     : null
   const costStatus =
-    latest.campaignMetrics != null
-      ? `TrueFoundry campaign cost: ${latest.campaignMetrics.costInUSD.toFixed(4)} USD`
-      : totalCost === null
-      ? "TrueFoundry reported cost: not yet synchronized"
+    totalCost === null
+      ? "TrueFoundry reported cost: unavailable"
       : `TrueFoundry reported cost: ${totalCost.toFixed(4)} USD`
-  const campaignMetricLines =
-    latest.campaignMetrics == null
-      ? []
-      : [
-          `**Campaign request count:** ${latest.campaignMetrics.requestCount}`,
-          `**Campaign input tokens:** ${latest.campaignMetrics.inputTokens}`,
-          `**Campaign output tokens:** ${latest.campaignMetrics.outputTokens}`,
-          `**Campaign cost:** ${latest.campaignMetrics.costInUSD.toFixed(4)} USD`,
-        ]
 
   return [
     "# Model Provider Evaluation",
@@ -311,12 +282,12 @@ export function renderMarkdownReport(reports: EvalReport[]): string {
     `**Run:** \`${safeInline(latest.runId)}\``,
     `**Included runs:** ${runIds}`,
     `**Campaign:** \`${safeInline(latest.campaignId)}\``,
-    "**Status:** Evidence collection incomplete; pending metrics, owner review, and supported-format STT smoke",
+    "**Status:** Evidence collected; pending owner quality review",
     `**Request cap:** ${latest.requestCap}`,
     requestCountLine,
     `**Attempt count:** ${allAttempts.length}`,
-    `**Budget cap:** ${latest.budgetCapUsd} USD`,
-    ...campaignMetricLines,
+    `**Cost review threshold:** ${costReviewThreshold(latest)} USD`,
+    "This threshold is informational and not enforced by the repository.",
     "",
     "## Candidate decisions",
     "",

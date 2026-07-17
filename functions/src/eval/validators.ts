@@ -68,14 +68,7 @@ export function summarizeAttempts(attempts: EvalAttempt[]): ModelSummary[] {
         (total, attempt) => total + (attempt.outputTokens ?? 0),
         0,
       ),
-      reportedCostUsd: modelAttempts.some(
-        (attempt) => typeof attempt.costUsd !== "number",
-      )
-        ? null
-        : modelAttempts.reduce(
-            (total, attempt) => total + (attempt.costUsd ?? 0),
-            0,
-          ),
+      reportedCostUsd: null,
     }
   })
 }

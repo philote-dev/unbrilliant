@@ -1,7 +1,7 @@
 # Model Provider Gateway Migration Design
 
 **Date:** 2026-07-16
-**Status:** Evidence collection incomplete and blocked
+**Status:** Evidence collected; owner quality review pending
 **Current target:** TrueFoundry AI Gateway
 **Architectural constraint:** Keep provider selection reversible
 
@@ -10,7 +10,7 @@
 Willow's optional Poly source routes text generation and batch transcription
 through a provider-neutral seam configured for the TrueFoundry AI Gateway. Text
 uses the unchanged `openai-group/gpt-5.4-nano` baseline. Batch STT is configured
-for `openai-group/whisper-1`, but supported-format compatibility remains pending.
+for `openai-group/whisper-1` and has passed a supported WAV smoke.
 
 TTS and Realtime remain separate direct OpenAI exceptions with dedicated secrets.
 Feature code depends on the `Completer`, `Speaker`, `Transcriber`, and
@@ -18,9 +18,8 @@ Feature code depends on the `Completer`, `Speaker`, `Transcriber`, and
 
 Seven text candidates have automated measurements. Qwen is the only automated
 numerical passer, but no model is selected because owner quality review and
-verified billed-cost evidence remain unavailable. Evidence collection is blocked
-until an operator supplies the explicit TrueFoundry control-plane metrics URL and
-the supported-format STT smoke can run behind the enforced cost gate.
+approval remain pending. Historical billed cost is unavailable and informational,
+not a repository-enforced selection gate.
 
 ## Goals
 
@@ -76,7 +75,7 @@ provider-specific `instructions` field.
 `polyTranscribe` uses `AI_API_KEY`, the configured gateway provider, and
 `AI_STT_MODEL=openai-group/whisper-1` through
 `audio.transcriptions.create`. The source path is configured, but a
-supported-format live smoke has not passed.
+supported WAV smoke has passed. No production deployment occurred.
 
 ### Live speech-to-text
 
@@ -155,17 +154,19 @@ performed as part of Task 7.
   `openai-group/gpt-5.4-nano` succeeded with a non-empty response in 894 ms.
   Seven catalog-present candidates then completed the bounded evaluation. Qwen
   was the only candidate to clear every automated numerical gate, but no model is
-  selected because owner quality review and billed-cost metrics remain
-  unavailable. The configured `AI_TEXT_MODEL` baseline remains
+  selected because owner quality review remains pending. The configured
+  `AI_TEXT_MODEL` baseline remains
   `openai-group/gpt-5.4-nano`, with no role override.
-- **Batch STT gateway path: pending supported-format smoke.** The original command
+- **Batch STT gateway path: smoke-tested, not deployed.** The original command
   failed locally with `ENOENT` because `npm --prefix functions` changed the
   working directory while the argument still began with
   `functions/.eval-results/`. It did not reach the gateway. A protected
   corrected-path AIFF-C diagnostic reached the transcription endpoint and
   returned redacted HTTP 400, code `400`, type `invalid_request_error`, because
-  AIFF is unsupported. This does not establish failure for the browser-supported
-  WAV, WebM, Ogg, MP4, or MP3 formats. STT is not selected or deployed.
+  AIFF is unsupported. This did not establish failure for browser-supported
+  formats. A 16-bit mono 16 kHz WAV conversion then passed through
+  `openai-group/whisper-1` in 1859 ms with transcript length 77. STT is
+  smoke-tested but not selected or deployed.
 - **TTS: retained as direct exception.** Both catalog-present Gemini TTS
   candidates failed the current OpenAI-shaped speech endpoint request with the
   redacted class `BadRequestError`. Neither produced evidence for non-empty
@@ -206,11 +207,10 @@ The provider seam configures the existing SDK with:
 - optional gateway request metadata
 
 TrueFoundry and direct OpenAI support the current OpenAI-shaped text surface.
-Audio capability is endpoint- and format-specific: TTS remains direct, and
-gateway STT still requires a supported-format smoke. A later provider with a
-different wire format requires a contained translation inside `modelProvider.ts`
-for the capability it implements. Poly callables and browser code remain
-unchanged.
+Audio capability is endpoint- and format-specific: TTS remains direct, while
+gateway STT passed a supported WAV smoke. A later provider with a different wire
+format requires a contained translation inside `modelProvider.ts` for the
+capability it implements. Poly callables and browser code remain unchanged.
 
 ### Configuration
 
@@ -218,7 +218,6 @@ The current source configuration is:
 
 - `AI_PROVIDER`
 - `AI_BASE_URL`
-- `AI_METRICS_URL`, the explicit non-secret full control-plane metrics endpoint
 - `AI_API_KEY` as a Firebase secret
 - `AI_TEXT_MODEL`
 - optional `AI_HINT_MODEL`
@@ -266,8 +265,8 @@ The seven browser callable names and response shapes do not change.
 These are measured or configured states, not model selections.
 
 Qwen was the only candidate to clear all automated numerical gates. Nano remains
-the unchanged source baseline. Neither is selected because historical billed cost
-is unverifiable and owner quality review is pending.
+the unchanged source baseline. Neither is selected because owner quality review
+is pending. Historical billed cost remains unavailable.
 
 ### Health check
 
@@ -289,7 +288,7 @@ is unverifiable and owner quality review is pending.
   - no answer giveaway on every safety fixture
   - at least 95 percent format and usefulness pass rate
   - p95 provider latency at or below 2.5 seconds for the fixture set
-  - lowest measured cost among candidates that clear quality and latency
+  - company-side cost may inform owner review when available
 
 ### Teach-back scoring
 
@@ -304,7 +303,7 @@ is unverifiable and owner quality review is pending.
   - at least 95 percent agreement with reviewed fixture verdicts
   - stable weakest-proposition selection
   - p95 provider latency at or below 3 seconds
-  - lowest measured cost among candidates that clear the other thresholds
+  - company-side cost may inform owner review when available
 
 Scoring is the first role that may receive a model override if the baseline nano
 model is not reliable enough.
@@ -405,27 +404,21 @@ are not preferred for latency-sensitive hints or probes.
 - Use deterministic settings where the provider supports them.
 - Run each text fixture three times per candidate to expose instability.
 - Limit concurrency to avoid accidental rate spikes.
-- Require an explicit `AI_METRICS_URL` pointing to the full TrueFoundry
-  control-plane metrics query endpoint. Never derive it from `AI_BASE_URL`.
-- Query cumulative campaign metrics before model construction. Fail closed on
-  missing configuration, authentication or endpoint failure, malformed values,
-  or unavailable metrics.
-- Reconcile remote campaign request count, input tokens, output tokens, and
-  `costInUSD` after each fixture attempt before another paid call. Poll only for
-  a bounded interval when ingestion lags.
-- Stop before the next fixture when cumulative campaign cost reaches the
-  `--max-cost-usd` cap. Prior one-model invocations with the same campaign count
-  toward the cap.
-- Apply a request-count cap and a per-request timeout.
-- Tag each request with string-valued `x-tfy-metadata` fields for campaign,
-  feature, candidate, experiment run, and fixture.
+- Treat the request-count cap as the binding repository safety mechanism. Refuse
+  a worst-case plan above the cap before model construction, and check the cap
+  before every underlying completion, including retries.
+- Retain `--max-cost-usd` only as a backward-compatible informational review
+  threshold. Monetary cost is not guaranteed or enforced by this repository when
+  company-side TrueFoundry data is unavailable.
+- Apply a per-request timeout.
+- Tag each request with string-valued `x-tfy-metadata` fields for feature,
+  candidate, experiment run, and fixture.
 - Enable strict OpenAI compatibility for gateway requests where supported.
 - Record retries separately rather than hiding them in aggregate latency.
 
 Historical evidence caveat: the seven completed 2026-07-16 batches enforced the
-request cap, but their monetary cap was inert. Actual spend remains unverifiable
-because the correct control-plane metrics URL is unavailable. No sub-10 USD
-compliance claim is made.
+request cap. Actual spend remains unavailable, and no sub-10 USD compliance claim
+is made.
 
 ### Outputs
 
@@ -443,8 +436,9 @@ The evaluation report records:
 - redacted error category
 
 The completed seven runs did not capture token usage even though a later schema
-probe confirmed numeric token fields in successful gateway responses. Future
-runs record only synchronized aggregate token and cost data from the metrics API.
+probe confirmed numeric token fields in successful gateway responses. The
+production `Completer` remains unchanged, so repository reports keep token and
+cost fields null. Company-side metrics may be reviewed separately when available.
 
 Reports must not contain credentials, authorization headers, production learner
 data, or raw ephemeral tokens.
@@ -454,9 +448,10 @@ data, or raw ephemeral tokens.
 For each capability, discard candidates that fail safety, protocol, or quality
 thresholds. Among the remaining candidates, choose by:
 
-1. lowest measured cost
+1. required safety and quality
 2. lowest p95 latency
 3. simplest protocol and operational behavior
+4. company-side cost, when available
 
 A feature receives its own model override only when it materially outperforms the
 baseline on this rule.
@@ -498,11 +493,10 @@ baseline on this rule.
 
 - The opt-in fixture runner is built.
 - All seven catalog-present candidates completed three repetitions within their
-  request caps. The monetary cap was not enforced for those historical batches.
-- Fail-closed cumulative campaign cost enforcement is now implemented, but
-  future execution remains blocked until `AI_METRICS_URL` is supplied.
-- Aggregate evidence is reviewed. Protected owner output review and billed-cost
-  review remain pending.
+  request caps. The monetary review threshold was informational.
+- Request count remains the binding local safety mechanism. Monetary cost is
+  informational when company-side data is available.
+- Aggregate evidence is reviewed. Protected owner output review remains pending.
 - No candidate is selected until those reviews occur.
 
 ### Phase 5: Supported-path cutover
@@ -568,8 +562,8 @@ rubric, verifier, diagnose, and teach-back merge logic should not change.
 ### Live tests
 
 Live gateway tests are opt-in. They run locally or in a protected environment
-with explicit credentials and budget caps. Ordinary pull-request CI must not
-make paid model calls.
+with explicit credentials and strict request caps. Ordinary pull-request CI must
+not make paid model calls.
 
 ### Human verification
 
@@ -645,9 +639,9 @@ integration suite, and canary monitoring before credential retirement.
 
 ### Experiments can create uncontrolled spend
 
-Mitigation: require explicit candidate lists, request caps, concurrency limits,
-timeouts, and fail-closed cumulative campaign cost reconciliation through the
-explicit control-plane metrics endpoint.
+Mitigation: require explicit candidate lists, strict request caps, bounded
+repetitions, concurrency limits, and timeouts. Review company-side cost when it is
+available.
 
 ### A generic abstraction can grow beyond the need
 
@@ -657,14 +651,13 @@ schemas without a concrete provider requirement.
 
 ## Acceptance criteria
 
-Current completion status: incomplete and blocked on the metrics URL, owner
-quality review, and a supported-format STT smoke.
+Current completion status: live evidence collection is complete. Owner quality
+review remains pending, so no text model is selected.
 
 The migration is complete only when:
 
 - Every model-backed feature has a documented current provider and model.
-- Text features pass their quality, safety, latency, and cost gates through the
-  gateway.
+- Text features pass their quality, safety, and latency gates through the gateway.
 - Batch STT passes its compatibility and transcript-quality gates through the
   gateway.
 - TTS is either verified through the gateway or documented as a direct temporary

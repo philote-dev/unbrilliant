@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-16
 **Campaign:** `model-provider-2026-07-16`
-**Status:** Evidence collection incomplete and blocked
+**Status:** Evidence collected; owner quality review pending
 **Scope:** Local opt-in gateway smoke and bounded synthetic-fixture evaluation
 
 No credential, request header, fixture input, learner text, model output,
@@ -28,8 +28,9 @@ or application compatibility.
   argument still began with `functions/.eval-results/`. A protected
   corrected-path AIFF-C diagnostic reached the gateway and returned redacted
   `BadRequestError`, HTTP 400, code `400`, type `invalid_request_error`, because
-  AIFF is unsupported. Compatibility for supported WAV, WebM, Ogg, MP4, or MP3
-  input remains pending.
+  AIFF is unsupported. A protected conversion to 16-bit mono 16 kHz WAV then
+  passed through the same model in 1859 ms with transcript length 77. Batch STT
+  is smoke-tested but not deployed.
 - TTS, `gemini-group/gemini-2.5-flash-preview-tts`: endpoint request failed with
   the redacted class `BadRequestError` after 497 ms.
 - TTS, `gemini-group/gemini-2.5-pro-preview-tts`: endpoint request failed with the
@@ -39,9 +40,10 @@ or application compatibility.
 
 Each available model ran alone with three repetitions and a 100-request cap. The
 harness made 134 actual requests for 126 fixture attempts. The
-`--max-cost-usd 10` value was parsed and recorded but not enforced during these
-seven historical batches. Actual spend remains unverifiable, and this report does
-not claim that cumulative spend stayed below 10 USD.
+`--max-cost-usd 10` value is a backward-compatible informational review threshold,
+not a repository-enforced cap. The strict request cap was the binding local
+safety mechanism. Actual spend remains unavailable, and this report does not
+claim that cumulative spend stayed below 10 USD.
 
 Included runs:
 
@@ -100,16 +102,12 @@ cost.
 
 The completed runs did not capture token usage or billed cost. A later protected
 schema probe confirmed numeric token-usage fields in successful gateway
-responses, but no monetary cost field. The documented TrueFoundry metrics API can
-provide campaign request count, input tokens, output tokens, and `costInUSD`, but
-the correct control-plane endpoint is not available in the current environment.
+responses, but no monetary cost field. Company-side TrueFoundry metrics may be
+reviewed when available, but this repository neither guarantees nor enforces a
+USD cap. Historical cost remains unavailable, so no cost-based ranking is
+claimed.
 
-The evaluator now requires an explicit non-secret `AI_METRICS_URL`, preflights
-cumulative campaign spend, and reconciles metrics after each fixture attempt.
-It fails closed until an operator supplies the full endpoint. Historical cost is
-still unsynchronized, so no cost-based ranking is claimed.
-
-No owner quality or cost acceptance occurred. Therefore:
+No owner quality acceptance occurred. Therefore:
 
 - no candidate is labeled selected
 - `AI_TEXT_MODEL=openai-group/gpt-5.4-nano` remains the baseline

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest"
 import { loadCampaignReports, renderMarkdownReport } from "./report"
 
 describe("renderMarkdownReport", () => {
-  it("renders synchronized campaign tokens and cost without sensitive fields", () => {
+  it("labels the legacy USD option as informational", () => {
     const markdown = renderMarkdownReport([
       {
         campaignId: "campaign-reviewed",
@@ -15,12 +15,6 @@ describe("renderMarkdownReport", () => {
         requestCap: 100,
         requestCount: 1,
         budgetCapUsd: 10,
-        campaignMetrics: {
-          requestCount: 8,
-          inputTokens: 120,
-          outputTokens: 30,
-          costInUSD: 0.75,
-        },
         attempts: [
           {
             fixtureId: "score-a",
@@ -30,9 +24,8 @@ describe("renderMarkdownReport", () => {
             passed: true,
             reasons: [],
             durationMs: 120,
-            inputTokens: 20,
-            outputTokens: 5,
-            costUsd: 0.15,
+            inputTokens: null,
+            outputTokens: null,
           },
         ],
         summaries: [
@@ -42,18 +35,17 @@ describe("renderMarkdownReport", () => {
             passed: 1,
             passRate: 1,
             p95DurationMs: 120,
-            inputTokens: 20,
-            outputTokens: 5,
-            reportedCostUsd: 0.15,
+            inputTokens: 0,
+            outputTokens: 0,
+            reportedCostUsd: null,
           },
         ],
       },
     ])
 
-    expect(markdown).toContain("**Campaign request count:** 8")
-    expect(markdown).toContain("**Campaign input tokens:** 120")
-    expect(markdown).toContain("**Campaign output tokens:** 30")
-    expect(markdown).toContain("**Campaign cost:** 0.7500 USD")
+    expect(markdown).toContain("**Cost review threshold:** 10 USD")
+    expect(markdown).toContain("informational and not enforced")
+    expect(markdown).toContain("TrueFoundry reported cost: unavailable")
   })
 
   it("renders only reviewed aggregate fields and threshold decisions", () => {
@@ -199,7 +191,7 @@ describe("renderMarkdownReport", () => {
     expect(markdown).toContain("**Attempt count:** 6")
     expect(markdown).toContain("(1 attempt)")
     expect(markdown).not.toContain("(1 requests)")
-    expect(markdown).toContain("TrueFoundry reported cost: not yet synchronized")
+    expect(markdown).toContain("TrueFoundry reported cost: unavailable")
     expect(markdown).toContain("Thresholds: 95.0% pass rate")
 
     for (const sentinel of Object.values(unsafeSentinels)) {
