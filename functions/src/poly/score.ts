@@ -18,6 +18,10 @@ export interface ScoreResult {
   scores: PropScore[]
   weakest: string | null
 }
+export interface ScoreDiagnostic {
+  result: ScoreResult
+  parseable: boolean
+}
 export interface ScoreArgs {
   conceptId: string
   explanation: string
@@ -85,23 +89,42 @@ function normalize(rubric: Rubric, parsed: unknown): ScoreResult {
   return { scores, weakest }
 }
 
-export async function scoreExplanation(
+export async function scoreExplanationDiagnostic(
   completer: Completer,
   model: string,
   args: ScoreArgs,
-): Promise<ScoreResult> {
+): Promise<ScoreDiagnostic> {
   const rubric = rubricFor(args.conceptId)
-  if (!rubric) return { scores: [], weakest: null }
+  if (!rubric) {
+    return {
+      result: { scores: [], weakest: null },
+      parseable: true,
+    }
+  }
   const raw = await completer.complete({
     system: SYSTEM,
     user: buildUser(rubric, (args.explanation ?? "").slice(0, MAX_EXPLANATION)),
     model,
   })
   try {
-    return normalize(rubric, extractJson(raw))
+    return {
+      result: normalize(rubric, extractJson(raw)),
+      parseable: true,
+    }
   } catch {
-    return allCovered(rubric)
+    return {
+      result: allCovered(rubric),
+      parseable: false,
+    }
   }
+}
+
+export async function scoreExplanation(
+  completer: Completer,
+  model: string,
+  args: ScoreArgs,
+): Promise<ScoreResult> {
+  return (await scoreExplanationDiagnostic(completer, model, args)).result
 }
 
 export const polyScore = onCall(

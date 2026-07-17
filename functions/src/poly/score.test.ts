@@ -1,6 +1,10 @@
 import { logger } from "firebase-functions"
 import { afterEach, describe, it, expect, vi } from "vitest"
-import { polyScore, scoreExplanation } from "./score"
+import {
+  polyScore,
+  scoreExplanation,
+  scoreExplanationDiagnostic,
+} from "./score"
 import type { Completer } from "../modelProvider"
 
 const originalProvider = process.env.AI_PROVIDER
@@ -45,6 +49,10 @@ describe("scoreExplanation", () => {
     const res = await scoreExplanation(c, "m", base)
     expect(res.scores.every((s) => s.verdict === "covered")).toBe(true)
     expect(res.weakest).toBeNull()
+
+    const diagnostic = await scoreExplanationDiagnostic(c, "m", base)
+    expect(diagnostic.result).toEqual(res)
+    expect(diagnostic.parseable).toBe(false)
   })
 
   it("derives the weakest (first missing) when the model omits or mis-states it", async () => {

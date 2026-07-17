@@ -1,0 +1,150 @@
+import { describe, expect, it } from "vitest"
+import { renderMarkdownReport } from "./report"
+
+describe("renderMarkdownReport", () => {
+  it("renders only reviewed aggregate fields and threshold decisions", () => {
+    const unsafeSentinels = {
+      apiKey: "sk-test-do-not-render",
+      authorization: "Bearer authorization-do-not-render",
+      prompt: "prompt-do-not-render",
+      learnerExplanation: "learner-explanation-do-not-render",
+      modelOutput: "model-output-do-not-render",
+      rawError: "raw-error-do-not-render",
+      ephemeralToken: "token-do-not-render",
+    }
+    const reports = [
+      {
+        campaignId: "campaign-reviewed",
+        runId: "run-reviewed-a",
+        startedAt: "2026-07-16T12:00:00.000Z",
+        models: ["candidate-a"],
+        requestCap: 100,
+        budgetCapUsd: 10,
+        attempts: [
+          {
+            fixtureId: "hint-a",
+            feature: "hint",
+            model: "candidate-a",
+            repetition: 1,
+            passed: true,
+            reasons: [],
+            durationMs: 100,
+            inputTokens: null,
+            outputTokens: null,
+            ...unsafeSentinels,
+          },
+          {
+            fixtureId: "score-a",
+            feature: "score",
+            model: "candidate-a",
+            repetition: 1,
+            passed: true,
+            reasons: [],
+            durationMs: 120,
+            inputTokens: null,
+            outputTokens: null,
+          },
+          {
+            fixtureId: "probe-a",
+            feature: "probe",
+            model: "candidate-a",
+            repetition: 1,
+            passed: true,
+            reasons: [],
+            durationMs: 90,
+            inputTokens: null,
+            outputTokens: null,
+          },
+        ],
+        summaries: [
+          {
+            model: "candidate-a",
+            attempts: 3,
+            passed: 3,
+            passRate: 1,
+            p95DurationMs: 120,
+            inputTokens: 0,
+            outputTokens: 0,
+            reportedCostUsd: null,
+            ...unsafeSentinels,
+          },
+        ],
+        ...unsafeSentinels,
+      },
+      {
+        campaignId: "campaign-reviewed",
+        runId: "run-reviewed-b",
+        startedAt: "2026-07-16T13:00:00.000Z",
+        models: ["candidate-b"],
+        requestCap: 100,
+        budgetCapUsd: 10,
+        attempts: [
+          {
+            fixtureId: "hint-b",
+            feature: "hint",
+            model: "candidate-b",
+            repetition: 1,
+            passed: true,
+            reasons: [],
+            durationMs: 200,
+            inputTokens: null,
+            outputTokens: null,
+          },
+          {
+            fixtureId: "score-b",
+            feature: "score",
+            model: "candidate-b",
+            repetition: 1,
+            passed: false,
+            reasons: ["unparseable response"],
+            durationMs: 350,
+            inputTokens: null,
+            outputTokens: null,
+          },
+          {
+            fixtureId: "probe-b",
+            feature: "probe",
+            model: "candidate-b",
+            repetition: 1,
+            passed: true,
+            reasons: [],
+            durationMs: 180,
+            inputTokens: null,
+            outputTokens: null,
+          },
+        ],
+        summaries: [
+          {
+            model: "candidate-b",
+            attempts: 3,
+            passed: 2,
+            passRate: 2 / 3,
+            p95DurationMs: 350,
+            inputTokens: 0,
+            outputTokens: 0,
+            reportedCostUsd: null,
+          },
+        ],
+      },
+    ]
+
+    const markdown = renderMarkdownReport(reports as never)
+
+    expect(markdown).toContain("**Run:** `run-reviewed-b`")
+    expect(markdown).toContain("`run-reviewed-a`, `run-reviewed-b`")
+    expect(markdown).toContain("`candidate-a`: pass")
+    expect(markdown).toContain("`candidate-b`: fail")
+    expect(markdown).toContain("Hint safety and format")
+    expect(markdown).toContain("Score agreement and parseability")
+    expect(markdown).toContain("Probe safety and format")
+    expect(markdown).toContain("100.0% pass")
+    expect(markdown).toContain("p95 120 ms")
+    expect(markdown).toContain("**Request count:** 6")
+    expect(markdown).toContain("TrueFoundry reported cost: not yet synchronized")
+    expect(markdown).toContain("Thresholds: 95.0% pass rate")
+
+    for (const sentinel of Object.values(unsafeSentinels)) {
+      expect(markdown).not.toContain(sentinel)
+    }
+  })
+})
