@@ -1,7 +1,11 @@
 import { logger } from "firebase-functions"
 import { onCall } from "firebase-functions/https"
-import { Transcriber, createClient, openAITranscriber } from "../openai"
-import { OPENAI_API_KEY, resolveSttModel } from "../openaiConfig"
+import { createTranscriber, type Transcriber } from "../modelProvider"
+import {
+  AI_API_KEY,
+  resolveProviderSettings,
+  resolveSttModel,
+} from "../modelConfig"
 
 export interface TranscribeArgs {
   audio: string // base64-encoded audio bytes
@@ -40,13 +44,29 @@ export async function transcribeAudio(
 }
 
 export const polyTranscribe = onCall(
-  { secrets: [OPENAI_API_KEY] },
+  { secrets: [AI_API_KEY] },
   async (request): Promise<TranscribeResult> => {
+    let provider = "unknown"
+    let model = "unknown"
     try {
-      const transcriber = openAITranscriber(createClient(OPENAI_API_KEY.value()))
-      return await transcribeAudio(transcriber, resolveSttModel(), request.data as TranscribeArgs)
-    } catch (err) {
-      logger.error("polyTranscribe failed", err)
+      const settings = resolveProviderSettings(AI_API_KEY.value(), {
+        feature: "batch_stt",
+        user_id: request.auth?.uid ?? "anonymous",
+      })
+      provider = settings.provider
+      model = resolveSttModel()
+      return await transcribeAudio(
+        createTranscriber(settings),
+        model,
+        request.data as TranscribeArgs,
+      )
+    } catch (error) {
+      logger.error("polyTranscribe failed", {
+        feature: "batch_stt",
+        provider,
+        model,
+        error: error instanceof Error ? error.name : "unknown",
+      })
       return { text: null }
     }
   },

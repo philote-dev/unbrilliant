@@ -1,7 +1,11 @@
 import { logger } from "firebase-functions"
 import { onCall } from "firebase-functions/https"
-import { Speaker, createClient, openAISpeaker } from "../openai"
-import { OPENAI_API_KEY, resolveTtsModel, resolveTtsVoice } from "../openaiConfig"
+import { createSpeaker, type Speaker } from "../modelProvider"
+import {
+  OPENAI_TTS_API_KEY,
+  resolveTtsModel,
+  resolveTtsVoice,
+} from "../modelConfig"
 
 export interface SpeakArgs {
   text: string
@@ -33,18 +37,38 @@ export async function synthesizeSpeech(
 }
 
 export const polySpeak = onCall(
-  { secrets: [OPENAI_API_KEY] },
+  { secrets: [OPENAI_TTS_API_KEY] },
   async (request): Promise<SpeakResult> => {
+    let model = "unknown"
+    let voice = "unknown"
     try {
-      const speaker = openAISpeaker(createClient(OPENAI_API_KEY.value()))
+      // Keep this direct path until the TTS compatibility task provides removal
+      // evidence. Text gateway success alone is not sufficient.
+      const settings = {
+        provider: "openai" as const,
+        apiKey: OPENAI_TTS_API_KEY.value(),
+        baseURL: undefined,
+        metadata: {
+          feature: "tts",
+          user_id: request.auth?.uid ?? "anonymous",
+        },
+      }
+      model = resolveTtsModel()
+      voice = resolveTtsVoice()
       return await synthesizeSpeech(
-        speaker,
-        resolveTtsModel(),
-        resolveTtsVoice(),
+        createSpeaker(settings),
+        model,
+        voice,
         request.data as SpeakArgs,
       )
-    } catch (err) {
-      logger.error("polySpeak failed", err)
+    } catch (error) {
+      logger.error("polySpeak failed", {
+        feature: "tts",
+        provider: "openai",
+        model,
+        voice,
+        error: error instanceof Error ? error.name : "unknown",
+      })
       return { audio: null, mime: null }
     }
   },
