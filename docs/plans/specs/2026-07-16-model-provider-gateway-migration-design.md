@@ -483,8 +483,9 @@ baseline on this rule.
 - Text completion was smoke-tested successfully with the initial baseline.
 - The original STT smoke failed locally with `ENOENT` before network dispatch.
   A corrected-path AIFF-C diagnostic reached the gateway and received redacted
-  HTTP 400 because AIFF is unsupported. A supported WAV or browser-format smoke
-  is still pending.
+  HTTP 400 because AIFF is unsupported. A 16-bit mono 16 kHz WAV then passed
+  through `openai-group/whisper-1` in 1859 ms with transcript length 77. Batch
+  STT is smoke-tested; deployment remains pending.
 - Both listed TTS candidates were probed and failed the current endpoint request.
   TTS remains a direct exception.
 - Verify request metadata, strict compatibility, timeouts, and safe error logs.
