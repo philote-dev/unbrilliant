@@ -107,12 +107,15 @@ export async function scoreExplanation(
 export const polyScore = onCall(
   { secrets: [AI_API_KEY] },
   async (request): Promise<ScoreResult> => {
-    const settings = resolveProviderSettings(AI_API_KEY.value(), {
-      feature: "score",
-      user_id: request.auth?.uid ?? "anonymous",
-    })
-    const model = resolveTextModel("score")
+    let provider = "unknown"
+    let model = "unknown"
     try {
+      const settings = resolveProviderSettings(AI_API_KEY.value(), {
+        feature: "score",
+        user_id: request.auth?.uid ?? "anonymous",
+      })
+      provider = settings.provider
+      model = resolveTextModel("score")
       return await scoreExplanation(
         createCompleter(settings),
         model,
@@ -121,7 +124,7 @@ export const polyScore = onCall(
     } catch (error) {
       logger.error("polyScore failed", {
         feature: "score",
-        provider: settings.provider,
+        provider,
         model,
         error: error instanceof Error ? error.name : "unknown",
       })

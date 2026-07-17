@@ -70,12 +70,15 @@ export async function probeQuestion(
 export const polyProbe = onCall(
   { secrets: [AI_API_KEY] },
   async (request): Promise<ProbeResult> => {
-    const settings = resolveProviderSettings(AI_API_KEY.value(), {
-      feature: "probe",
-      user_id: request.auth?.uid ?? "anonymous",
-    })
-    const model = resolveTextModel("probe")
+    let provider = "unknown"
+    let model = "unknown"
     try {
+      const settings = resolveProviderSettings(AI_API_KEY.value(), {
+        feature: "probe",
+        user_id: request.auth?.uid ?? "anonymous",
+      })
+      provider = settings.provider
+      model = resolveTextModel("probe")
       return await probeQuestion(
         createCompleter(settings),
         model,
@@ -84,7 +87,7 @@ export const polyProbe = onCall(
     } catch (error) {
       logger.error("polyProbe failed", {
         feature: "probe",
-        provider: settings.provider,
+        provider,
         model,
         error: error instanceof Error ? error.name : "unknown",
       })

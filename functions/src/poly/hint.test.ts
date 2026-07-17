@@ -1,6 +1,18 @@
-import { describe, it, expect, vi } from "vitest"
-import { generateHint } from "./hint"
+import { logger } from "firebase-functions"
+import { afterEach, describe, it, expect, vi } from "vitest"
+import { generateHint, polyHint } from "./hint"
 import type { Completer } from "../modelProvider"
+
+const originalProvider = process.env.AI_PROVIDER
+const originalApiKey = process.env.AI_API_KEY
+
+afterEach(() => {
+  if (originalProvider === undefined) delete process.env.AI_PROVIDER
+  else process.env.AI_PROVIDER = originalProvider
+  if (originalApiKey === undefined) delete process.env.AI_API_KEY
+  else process.env.AI_API_KEY = originalApiKey
+  vi.restoreAllMocks()
+})
 
 function completer(...replies: string[]): Completer {
   const fn = vi.fn()
@@ -131,5 +143,25 @@ describe("generateHint", () => {
     // The raw payload is >100k chars; the item-count, item-length, and prior-hint
     // caps bound the prompt to a small, fixed envelope.
     expect(call.user.length).toBeLessThan(7000)
+  })
+})
+
+describe("polyHint callable", () => {
+  it("contains unsupported provider configuration with the fail-soft result", async () => {
+    process.env.AI_PROVIDER = "unsupported"
+    process.env.AI_API_KEY = "test"
+    const errorLog = vi.spyOn(logger, "error").mockImplementation(() => undefined)
+
+    const result = await polyHint.run({
+      data: base,
+    } as Parameters<typeof polyHint.run>[0])
+
+    expect(result).toEqual({ hint: null })
+    expect(errorLog).toHaveBeenCalledWith("polyHint failed", {
+      feature: "hint",
+      provider: "unknown",
+      model: "unknown",
+      error: "Error",
+    })
   })
 })

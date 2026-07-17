@@ -1,6 +1,18 @@
-import { describe, it, expect, vi } from "vitest"
-import { probeQuestion } from "./probe"
+import { logger } from "firebase-functions"
+import { afterEach, describe, it, expect, vi } from "vitest"
+import { polyProbe, probeQuestion } from "./probe"
 import type { Completer } from "../modelProvider"
+
+const originalProvider = process.env.AI_PROVIDER
+const originalApiKey = process.env.AI_API_KEY
+
+afterEach(() => {
+  if (originalProvider === undefined) delete process.env.AI_PROVIDER
+  else process.env.AI_PROVIDER = originalProvider
+  if (originalApiKey === undefined) delete process.env.AI_API_KEY
+  else process.env.AI_API_KEY = originalApiKey
+  vi.restoreAllMocks()
+})
 
 function completer(...replies: string[]): Completer {
   const fn = vi.fn()
@@ -42,5 +54,25 @@ describe("probeQuestion", () => {
     await probeQuestion(c, "m", { conceptId: "stacks", propositionId: "P1", explanation: "y".repeat(20000) })
     const call = (c.complete as ReturnType<typeof vi.fn>).mock.calls[0][0]
     expect(call.user.length).toBeLessThan(6000)
+  })
+})
+
+describe("polyProbe callable", () => {
+  it("contains unsupported provider configuration with the fail-soft result", async () => {
+    process.env.AI_PROVIDER = "unsupported"
+    process.env.AI_API_KEY = "test"
+    const errorLog = vi.spyOn(logger, "error").mockImplementation(() => undefined)
+
+    const result = await polyProbe.run({
+      data: base,
+    } as Parameters<typeof polyProbe.run>[0])
+
+    expect(result).toEqual({ question: null })
+    expect(errorLog).toHaveBeenCalledWith("polyProbe failed", {
+      feature: "probe",
+      provider: "unknown",
+      model: "unknown",
+      error: "Error",
+    })
   })
 })

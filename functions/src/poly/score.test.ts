@@ -1,6 +1,18 @@
-import { describe, it, expect, vi } from "vitest"
-import { scoreExplanation } from "./score"
+import { logger } from "firebase-functions"
+import { afterEach, describe, it, expect, vi } from "vitest"
+import { polyScore, scoreExplanation } from "./score"
 import type { Completer } from "../modelProvider"
+
+const originalProvider = process.env.AI_PROVIDER
+const originalApiKey = process.env.AI_API_KEY
+
+afterEach(() => {
+  if (originalProvider === undefined) delete process.env.AI_PROVIDER
+  else process.env.AI_PROVIDER = originalProvider
+  if (originalApiKey === undefined) delete process.env.AI_API_KEY
+  else process.env.AI_API_KEY = originalApiKey
+  vi.restoreAllMocks()
+})
 
 function completer(reply: string): Completer {
   return { complete: vi.fn().mockResolvedValue(reply) }
@@ -55,5 +67,25 @@ describe("scoreExplanation", () => {
     await scoreExplanation(c, "m", { conceptId: "stacks", explanation: "x".repeat(20000) })
     const call = (c.complete as ReturnType<typeof vi.fn>).mock.calls[0][0]
     expect(call.user.length).toBeLessThan(6000)
+  })
+})
+
+describe("polyScore callable", () => {
+  it("contains unsupported provider configuration with the fail-soft result", async () => {
+    process.env.AI_PROVIDER = "unsupported"
+    process.env.AI_API_KEY = "test"
+    const errorLog = vi.spyOn(logger, "error").mockImplementation(() => undefined)
+
+    const result = await polyScore.run({
+      data: base,
+    } as Parameters<typeof polyScore.run>[0])
+
+    expect(result).toEqual({ scores: [], weakest: null })
+    expect(errorLog).toHaveBeenCalledWith("polyScore failed", {
+      feature: "score",
+      provider: "unknown",
+      model: "unknown",
+      error: "Error",
+    })
   })
 })

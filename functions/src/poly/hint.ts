@@ -140,12 +140,15 @@ export async function generateHint(
 export const polyHint = onCall(
   { secrets: [AI_API_KEY] },
   async (request): Promise<HintResult> => {
-    const settings = resolveProviderSettings(AI_API_KEY.value(), {
-      feature: "hint",
-      user_id: request.auth?.uid ?? "anonymous",
-    })
-    const model = resolveTextModel("hint")
+    let provider = "unknown"
+    let model = "unknown"
     try {
+      const settings = resolveProviderSettings(AI_API_KEY.value(), {
+        feature: "hint",
+        user_id: request.auth?.uid ?? "anonymous",
+      })
+      provider = settings.provider
+      model = resolveTextModel("hint")
       return await generateHint(
         createCompleter(settings),
         model,
@@ -154,7 +157,7 @@ export const polyHint = onCall(
     } catch (error) {
       logger.error("polyHint failed", {
         feature: "hint",
-        provider: settings.provider,
+        provider,
         model,
         error: error instanceof Error ? error.name : "unknown",
       })
