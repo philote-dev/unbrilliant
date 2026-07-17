@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from "vitest"
+import { spawnSync } from "node:child_process"
+import { resolve } from "node:path"
+import { beforeAll, describe, expect, it, vi } from "vitest"
 import { DEFAULT_GATEWAY_BASE_URL } from "../modelConfig"
 import {
   runSmokeCli,
@@ -97,6 +99,18 @@ function outputFrom(deps: SmokeCliDependencies): Record<string, unknown> {
   const writeOutput = deps.writeOutput as ReturnType<typeof vi.fn>
   expect(writeOutput).toHaveBeenCalledTimes(1)
   return JSON.parse(writeOutput.mock.calls[0][0]) as Record<string, unknown>
+}
+
+function environmentWithoutApiKey(): NodeJS.ProcessEnv {
+  const env = { ...process.env }
+  delete env.AI_API_KEY
+  return env
+}
+
+function parseOnlyJsonLine(output: string): Record<string, unknown> {
+  const lines = output.trim().split(/\r?\n/).filter(Boolean)
+  expect(lines).toHaveLength(1)
+  return JSON.parse(lines[0]) as Record<string, unknown>
 }
 
 describe("smoke CLI", () => {
@@ -304,5 +318,98 @@ describe("smoke CLI", () => {
     })
     expect(JSON.stringify(output)).not.toContain("raw provider body")
     expect(JSON.stringify(output)).not.toContain("gateway-secret")
+  })
+
+  it("redacts run ID setup failures and emits one JSON object", async () => {
+    const deps = cliDependencies({
+      createRunId: () => {
+        throw new Error("setup failed at /private/raw-setup-path")
+      },
+    })
+
+    await expect(runSmokeCli(["text", "candidate"], deps)).resolves.toBe(1)
+
+    const output = outputFrom(deps)
+    expect(output).toMatchObject({
+      status: "failed",
+      model: "candidate",
+      error: "Error",
+    })
+    expect(JSON.stringify(output)).not.toContain("raw-setup-path")
+    expect(deps.createCompleter).not.toHaveBeenCalled()
+  })
+})
+
+describe("compiled smoke entrypoint", () => {
+  const functionsRoot = resolve(__dirname, "../..")
+  const repoRoot = resolve(functionsRoot, "..")
+  const compiledEntrypoint = resolve(functionsRoot, "lib/eval/smoke.js")
+  const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm"
+
+  beforeAll(() => {
+    const build = spawnSync(npmCommand, ["run", "build"], {
+      cwd: functionsRoot,
+      encoding: "utf8",
+    })
+    expect(build.status, build.stderr || build.stdout).toBe(0)
+  })
+
+  it("redacts setup failures at the compiled entrypoint", () => {
+    const privatePath = "/private/compiled-setup-path"
+    const script = `
+      const crypto = require("node:crypto");
+      crypto.randomUUID = () => {
+        throw new Error("setup failed at ${privatePath}");
+      };
+      process.env.AI_API_KEY = "test-only-key";
+      process.argv = ["node", ${JSON.stringify(compiledEntrypoint)}, "text", "candidate"];
+      void require(${JSON.stringify(compiledEntrypoint)}).main();
+    `
+    const result = spawnSync(process.execPath, ["-e", script], {
+      cwd: functionsRoot,
+      env: environmentWithoutApiKey(),
+      encoding: "utf8",
+    })
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toBe("")
+    expect(`${result.stdout}${result.stderr}`).not.toContain(privatePath)
+    expect(parseOnlyJsonLine(result.stdout)).toMatchObject({
+      status: "failed",
+      model: "candidate",
+      error: "Error",
+    })
+  })
+
+  it("keeps the silent npm wrapper to one safe JSON line", () => {
+    const forwardedPath = "/private/forwarded-stt-path.aiff"
+    const result = spawnSync(
+      npmCommand,
+      [
+        "--silent",
+        "--prefix",
+        functionsRoot,
+        "run",
+        "smoke:model",
+        "--",
+        "stt",
+        "candidate",
+        forwardedPath,
+      ],
+      {
+        cwd: repoRoot,
+        env: environmentWithoutApiKey(),
+        encoding: "utf8",
+      },
+    )
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toBe("")
+    expect(`${result.stdout}${result.stderr}`).not.toContain(forwardedPath)
+    expect(parseOnlyJsonLine(result.stdout)).toMatchObject({
+      status: "failed",
+      model: "candidate",
+      error: "ConfigurationError",
+    })
   })
 })

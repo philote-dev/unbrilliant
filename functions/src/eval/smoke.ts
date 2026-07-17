@@ -163,49 +163,39 @@ export async function runSmokeCli(
   args: string[],
   deps: SmokeCliDependencies,
 ): Promise<0 | 1> {
-  const started = performance.now()
-  const capabilityArg = args[0]
-  const model = (args[1] ?? "").trim()
-
-  if (!isCapability(capabilityArg)) {
-    return writeFailure(deps, model, durationSince(started), new UsageError())
-  }
-  const capability = capabilityArg
-  const expectedArgs = capability === "stt" ? 3 : 2
-  if (!model || args.length !== expectedArgs) {
-    return writeFailure(deps, model, durationSince(started), new UsageError())
-  }
-
-  const apiKey = deps.env.AI_API_KEY?.trim()
-  if (!apiKey) {
-    return writeFailure(
-      deps,
-      model,
-      durationSince(started),
-      new ConfigurationError(),
-    )
-  }
-
-  const settings: ProviderSettings = {
-    provider: "truefoundry",
-    apiKey,
-    baseURL: deps.env.AI_BASE_URL?.trim() || DEFAULT_GATEWAY_BASE_URL,
-    metadata: {
-      feature: "smoke",
-      capability,
-      run_id: deps.createRunId(),
-    },
-  }
+  let started = 0
+  let model = ""
 
   try {
+    started = performance.now()
+    const capabilityArg = args[0]
+    model = (args[1] ?? "").trim()
+
+    if (!isCapability(capabilityArg)) throw new UsageError()
+    const capability = capabilityArg
+    const expectedArgs = capability === "stt" ? 3 : 2
+    if (!model || args.length !== expectedArgs) throw new UsageError()
+
+    const apiKey = deps.env.AI_API_KEY?.trim()
+    if (!apiKey) throw new ConfigurationError()
+
+    const settings: ProviderSettings = {
+      provider: "truefoundry",
+      apiKey,
+      baseURL: deps.env.AI_BASE_URL?.trim() || DEFAULT_GATEWAY_BASE_URL,
+      metadata: {
+        feature: "smoke",
+        capability,
+        run_id: deps.createRunId(),
+      },
+    }
+
     let result: SmokeResult
     if (capability === "text") {
       result = await runTextSmoke(deps.createCompleter(settings), model)
     } else if (capability === "stt") {
       const audioPath = args[2]
-      if (!audioPath) {
-        return writeFailure(deps, model, durationSince(started), new UsageError())
-      }
+      if (!audioPath) throw new UsageError()
       const audio = await deps.readAudio(audioPath)
       result = await runSttSmoke(
         deps.createTranscriber(settings),
@@ -222,7 +212,12 @@ export async function runSmokeCli(
       ? writeSuccess(deps, model, result)
       : writeFailure(deps, model, result.durationMs, new SmokeCheckError())
   } catch (error) {
-    return writeFailure(deps, model, durationSince(started), error)
+    return writeFailure(
+      deps,
+      model,
+      started === 0 ? 0 : durationSince(started),
+      error,
+    )
   }
 }
 

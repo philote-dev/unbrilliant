@@ -261,7 +261,9 @@ function RunBanner({ mode }: { mode: Mode }) {
 # Put only temporary direct TTS and Realtime keys in functions/.secret.local
 npm run emulators:ai
 # then, in another terminal:
-npm run gallery   # or: npm run dev`}
+npm run gallery   # or: npm run dev
+# optional paid smoke, after exporting AI_API_KEY and AI_BASE_URL:
+npm --silent --prefix functions run smoke:model -- <capability> <model> [audio-file]`}
       </pre>
     </div>
   )
