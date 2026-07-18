@@ -82,6 +82,48 @@ describe("checkpoint client helpers", () => {
   })
 })
 
+describe("Poly workbench client helpers", () => {
+  beforeEach(() => mockCallable.mockReset())
+
+  it("loads the local model catalog from the workbench callable", async () => {
+    const { loadPolyWorkbenchCatalog } = await import("./polyClient")
+    mockCallable.mockResolvedValue({
+      data: [
+        {
+          id: "openai-group/gpt-5.4-nano",
+          label: "GPT-5.4 nano",
+          inputUsdPerMillion: 0.2,
+          outputUsdPerMillion: 1.25,
+          priceReference: "OpenAI list price",
+        },
+      ],
+    })
+
+    await expect(loadPolyWorkbenchCatalog()).resolves.toHaveLength(1)
+    expect(vi.mocked(httpsCallable)).toHaveBeenCalledWith(expect.anything(), "polyWorkbenchCatalog")
+  })
+
+  it("runs one selected role through the emulator-only workbench callable", async () => {
+    const { runPolyWorkbenchRole } = await import("./polyClient")
+    mockCallable.mockResolvedValue({
+      data: { role: "hint", output: { hint: "Look at the top card." } },
+    })
+
+    await expect(
+      runPolyWorkbenchRole({
+        role: "hint",
+        model: "aws-bedrock/qwen.qwen3-32b-v1-0",
+        scenarioId: "stacks",
+        input: {},
+      }),
+    ).resolves.toMatchObject({
+      role: "hint",
+      output: { hint: "Look at the top card." },
+    })
+    expect(vi.mocked(httpsCallable)).toHaveBeenCalledWith(expect.anything(), "polyWorkbenchRole")
+  })
+})
+
 describe("voice client helpers", () => {
   beforeEach(() => mockCallable.mockReset())
 

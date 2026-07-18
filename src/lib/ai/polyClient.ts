@@ -19,6 +19,95 @@ export async function polyHealthCheck(): Promise<HealthResult> {
   return res.data
 }
 
+export type ModelPlaygroundFeature = "hint" | "score" | "probe"
+
+export interface ModelPlaygroundRequest {
+  feature: ModelPlaygroundFeature
+  fixtureId: string
+  models: string[]
+  input: Record<string, unknown>
+}
+
+export interface ModelPlaygroundResult {
+  model: {
+    id: string
+    label: string
+    inputUsdPerMillion: number
+    outputUsdPerMillion: number
+    priceReference: string
+  }
+  output: string
+  passed: boolean
+  reasons: string[]
+  durationMs: number
+  usage: {
+    inputTokens: number | null
+    outputTokens: number | null
+    totalTokens: number | null
+  }
+  requestCount: number
+  estimatedCostUsd: number | null
+}
+
+export async function compareModels(
+  request: ModelPlaygroundRequest,
+): Promise<ModelPlaygroundResult[]> {
+  const callable = httpsCallable<ModelPlaygroundRequest, ModelPlaygroundResult[]>(
+    functions,
+    "polyModelCompare",
+  )
+  const res = await callable(request)
+  return res.data
+}
+
+export type PolyWorkbenchRole = "hint" | "score" | "probe"
+export type PolyWorkbenchScenarioId = "stacks" | "queues"
+
+export interface PolyWorkbenchModel {
+  id: string
+  label: string
+  inputUsdPerMillion: number
+  outputUsdPerMillion: number
+  priceReference: string
+}
+
+export interface PolyWorkbenchRequest {
+  role: PolyWorkbenchRole
+  model: string
+  scenarioId: PolyWorkbenchScenarioId
+  input: Record<string, unknown>
+}
+
+export interface PolyWorkbenchResult {
+  role: PolyWorkbenchRole
+  model: PolyWorkbenchModel
+  output: HintResponse | ScoreResponse | ProbeResponse
+  durationMs: number
+  requestCount: number
+  usage: ModelPlaygroundResult["usage"]
+  estimatedCostUsd: number | null
+}
+
+export async function loadPolyWorkbenchCatalog(): Promise<PolyWorkbenchModel[]> {
+  const callable = httpsCallable<Record<string, never>, PolyWorkbenchModel[]>(
+    functions,
+    "polyWorkbenchCatalog",
+  )
+  const res = await callable({})
+  return res.data
+}
+
+export async function runPolyWorkbenchRole(
+  request: PolyWorkbenchRequest,
+): Promise<PolyWorkbenchResult> {
+  const callable = httpsCallable<PolyWorkbenchRequest, PolyWorkbenchResult>(
+    functions,
+    "polyWorkbenchRole",
+  )
+  const res = await callable(request)
+  return res.data
+}
+
 export interface HintRequest {
   stageId: string
   skill: string

@@ -1,4 +1,6 @@
 export { polyHealthCheck } from "./healthCheck"
+export { polyModelCompare } from "./modelPlayground"
+export { polyWorkbenchCatalog, polyWorkbenchRole } from "./polyWorkbench"
 export { polyHint } from "./poly/hint"
 export { polyScore } from "./poly/score"
 export { polyProbe } from "./poly/probe"

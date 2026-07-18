@@ -11,6 +11,21 @@ export interface Completer {
   complete(req: CompletionRequest): Promise<string>
 }
 
+export interface CompletionUsage {
+  inputTokens: number | null
+  outputTokens: number | null
+  totalTokens: number | null
+}
+
+export interface MeasuredCompletion {
+  content: string
+  usage: CompletionUsage
+}
+
+export interface MeasuredCompleter {
+  complete(req: CompletionRequest): Promise<MeasuredCompletion>
+}
+
 export interface SpeechRequest {
   text: string
   model: string
@@ -79,8 +94,34 @@ export function modelCompleter(client: OpenAI): Completer {
   }
 }
 
+export function modelMeasuredCompleter(client: OpenAI): MeasuredCompleter {
+  return {
+    async complete({ system, user, model }) {
+      const response = await client.chat.completions.create({
+        model,
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: user },
+        ],
+      })
+      return {
+        content: response.choices[0]?.message?.content ?? "",
+        usage: {
+          inputTokens: response.usage?.prompt_tokens ?? null,
+          outputTokens: response.usage?.completion_tokens ?? null,
+          totalTokens: response.usage?.total_tokens ?? null,
+        },
+      }
+    },
+  }
+}
+
 export function createCompleter(settings: ProviderSettings): Completer {
   return modelCompleter(createSdkClient(settings))
+}
+
+export function createMeasuredCompleter(settings: ProviderSettings): MeasuredCompleter {
+  return modelMeasuredCompleter(createSdkClient(settings))
 }
 
 export function modelSpeaker(client: OpenAI): Speaker {

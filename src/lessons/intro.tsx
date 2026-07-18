@@ -14,8 +14,7 @@ import { IntroStage } from "./intro/IntroStage"
 
 /**
  * "Intro to Data Structures" behind the shared LessonModule seam. One engine + one
- * Stage; the variant only changes the reading shape (see
- * docs/plans/specs/2026-06-25-intro-lesson-prototypes-design.md and docs/lessons/intro.md).
+ * Stage; the variant only changes the reading shape (see docs/lessons/intro.md).
  *  - pages  (live): dedicated reading pages first, then the checks.
  *  - reveal (alt):  text-first interleaved; kept as a Dev Gallery prototype only.
  */

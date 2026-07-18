@@ -29,6 +29,34 @@ export function isTeachbackPass(scores: PropScore[]): boolean {
   return covered >= Math.ceil((2 / 3) * scores.length)
 }
 
+/**
+ * A conservative acceptance floor for obvious, complete explanations. This
+ * keeps a model's occasional false negative from turning a confidence check
+ * into a needless corrective loop. Ambiguous wording still goes to the model.
+ */
+export function hasClearCoreExplanation(conceptId: string, explanation: string): boolean {
+  const text = explanation.toLowerCase()
+  if (conceptId === "stacks") {
+    const namesRecent = /\b(newest|most recent|last)\b/.test(text)
+    const namesAccessible = /\b(top|surface|reachable|reach)\b/.test(text)
+    const namesRemovalOrder = /\b(first|before|next)\b/.test(text)
+    return namesRecent && namesAccessible && namesRemovalOrder
+  }
+  if (conceptId === "queues") {
+    const namesArrival = /\b(join|enter|arrive)\w*/.test(text)
+    const namesBothEnds = /\b(back|rear|end)\b/.test(text) && /\b(front|other end)\b/.test(text)
+    const namesDepartureOrder = /\b(first|longest waiting|oldest|served)\b/.test(text)
+    return namesArrival && namesBothEnds && namesDepartureOrder
+  }
+  if (conceptId === "arrays") {
+    const namesFull = /\b(full|no room|no space|out of space)\b/.test(text)
+    const namesGrowth = /\b(bigger|double|grow|more space)\b/.test(text)
+    const namesCopyCost = /\b(copy|move|shift)\w*/.test(text)
+    return namesFull && namesGrowth && namesCopyCost
+  }
+  return false
+}
+
 /** The next gap to probe: the first missing, else the first partial, else none. */
 export function pickWeakest(scores: PropScore[]): string | null {
   return (

@@ -23,7 +23,12 @@ import {
   saveExplanation as defaultSave,
   type ExplanationRecord,
 } from "@/features/poly/explanationStore"
-import { mergeScores, isTeachbackPass, pickWeakest } from "@/features/poly/teachbackScore"
+import {
+  hasClearCoreExplanation,
+  isTeachbackPass,
+  mergeScores,
+  pickWeakest,
+} from "@/features/poly/teachbackScore"
 import { db } from "@/lib/firebase"
 
 type TranscriptUpdate = { finalText: string; interimText: string }
@@ -91,7 +96,7 @@ export function PolyCheckpoint({
   conceptName,
   uid,
   onDone,
-  maxExchanges = 3,
+  maxExchanges = 2,
   scoreExplanation = defaultScore,
   requestProbe = defaultProbe,
   saveExplanation = (u, rec) => defaultSave(db, u, rec),
@@ -196,6 +201,11 @@ export function PolyCheckpoint({
     setPhase("scoring")
     if (uid) void saveExplanation(uid, { conceptId, explanation: trimmed }).catch(() => {})
     try {
+      if (hasClearCoreExplanation(conceptId, trimmed)) {
+        setSucceeded(true)
+        setPhase("done")
+        return
+      }
       const res = await scoreExplanation({ conceptId, explanation: trimmed })
       const merged = mergeScores(scoresRef.current, res.scores)
       scoresRef.current = merged

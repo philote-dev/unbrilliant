@@ -3,8 +3,11 @@ import type { Position, StructureKind, TrialId, Verdict } from "./types"
 export interface RevisionRecord {
   segmentId: string
   at: number
-  from: { structure: StructureKind; mapping: Record<string, Position> }
-  to: { structure: StructureKind; mapping: Record<string, Position> }
+  // `structure` is nullable: a prediction segment (A4) has no chosen structure, so
+  // a revision recorded there snapshots a null design. Capability segments always
+  // have a structure by the time a verdict can be revised.
+  from: { structure: StructureKind | null; mapping: Record<string, Position> }
+  to: { structure: StructureKind | null; mapping: Record<string, Position> }
 }
 
 export interface DesignArtifact {

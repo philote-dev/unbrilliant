@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import {
   buildClientOptions,
+  modelMeasuredCompleter,
   modelCompleter,
   modelSpeaker,
   modelTranscriber,
@@ -80,6 +81,41 @@ describe("modelCompleter", () => {
     await expect(
       completer.complete({ system: "S", user: "U", model: "m" }),
     ).resolves.toBe("")
+  })
+})
+
+describe("modelMeasuredCompleter", () => {
+  it("returns response content and gateway-reported token usage", async () => {
+    const create = vi.fn().mockResolvedValue({
+      choices: [{ message: { content: "A useful hint." } }],
+      usage: { prompt_tokens: 42, completion_tokens: 9, total_tokens: 51 },
+    })
+    const completer = modelMeasuredCompleter({
+      chat: { completions: { create } },
+    } as never)
+
+    await expect(
+      completer.complete({ system: "S", user: "U", model: "m" }),
+    ).resolves.toEqual({
+      content: "A useful hint.",
+      usage: { inputTokens: 42, outputTokens: 9, totalTokens: 51 },
+    })
+  })
+
+  it("returns null token counts when the gateway omits usage", async () => {
+    const create = vi.fn().mockResolvedValue({
+      choices: [{ message: { content: null } }],
+    })
+    const completer = modelMeasuredCompleter({
+      chat: { completions: { create } },
+    } as never)
+
+    await expect(
+      completer.complete({ system: "S", user: "U", model: "m" }),
+    ).resolves.toEqual({
+      content: "",
+      usage: { inputTokens: null, outputTokens: null, totalTokens: null },
+    })
   })
 })
 

@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest"
-import { mergeScores, isTeachbackPass, pickWeakest } from "./teachbackScore"
+import {
+  hasClearCoreExplanation,
+  isTeachbackPass,
+  mergeScores,
+  pickWeakest,
+} from "./teachbackScore"
 import type { PropScore } from "@/lib/ai/polyClient"
 
 const s = (id: string, verdict: PropScore["verdict"]): PropScore => ({ id, verdict })
@@ -55,5 +60,28 @@ describe("pickWeakest", () => {
     expect(pickWeakest([s("P1", "covered"), s("P2", "partial"), s("P3", "missing")])).toBe("P3")
     expect(pickWeakest([s("P1", "covered"), s("P2", "partial")])).toBe("P2")
     expect(pickWeakest([s("P1", "covered")])).toBeNull()
+  })
+})
+
+describe("hasClearCoreExplanation", () => {
+  it.each([
+    [
+      "stacks",
+      "The newest card is on top, so it is the first card you can take off.",
+    ],
+    [
+      "queues",
+      "People join at the back and the person waiting at the front is served first.",
+    ],
+    [
+      "arrays",
+      "When the array is full, make it much bigger so you do not copy every item each time you add one.",
+    ],
+  ])("accepts a clear, good-enough %s explanation before model scoring", (conceptId, explanation) => {
+    expect(hasClearCoreExplanation(conceptId, explanation)).toBe(true)
+  })
+
+  it("does not accept a vague explanation without the core relationship", () => {
+    expect(hasClearCoreExplanation("stacks", "A stack stores cards.")).toBe(false)
   })
 })

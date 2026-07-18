@@ -48,6 +48,22 @@ describe("PolyCheckpoint (keyboard mode)", () => {
     expect(props.onDone).toHaveBeenCalledTimes(1)
   })
 
+  it("passes an obvious core explanation without sending it to the model", async () => {
+    const props = deps()
+    render(<PolyCheckpoint {...props} />)
+    await userEvent.type(
+      screen.getByRole("textbox", { name: /your explanation/i }),
+      "The newest card is on top, so it is the first card you can take off.",
+    )
+    await userEvent.click(screen.getByRole("button", { name: /submit/i }))
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /continue/i })).toBeInTheDocument(),
+    )
+    expect(props.scoreExplanation).not.toHaveBeenCalled()
+    expect(props.requestProbe).not.toHaveBeenCalled()
+  })
+
   it("probes the weakest gap, then continues after the cap", async () => {
     const props = deps({
       maxExchanges: 2,
@@ -62,6 +78,26 @@ describe("PolyCheckpoint (keyboard mode)", () => {
     await waitFor(() => expect(screen.getByText("probe?")).toBeInTheDocument())
     await userEvent.type(screen.getByRole("textbox"), "second answer")
     await userEvent.click(screen.getByRole("button", { name: /submit/i }))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /continue/i })).toBeInTheDocument(),
+    )
+    expect(props.requestProbe).toHaveBeenCalledTimes(1)
+  })
+
+  it("asks at most one follow-up by default", async () => {
+    const props = deps({
+      scoreExplanation: vi.fn().mockResolvedValue({
+        scores: [{ id: "P1", verdict: "missing" }],
+        weakest: "P1",
+      }),
+    })
+    render(<PolyCheckpoint {...props} />)
+    await userEvent.type(screen.getByRole("textbox", { name: /your explanation/i }), "first answer")
+    await userEvent.click(screen.getByRole("button", { name: /submit/i }))
+    await waitFor(() => expect(screen.getByText("probe?")).toBeInTheDocument())
+    await userEvent.type(screen.getByRole("textbox", { name: /your explanation/i }), "second answer")
+    await userEvent.click(screen.getByRole("button", { name: /submit/i }))
+
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /continue/i })).toBeInTheDocument(),
     )
@@ -130,7 +166,7 @@ describe("PolyCheckpoint (voice mode)", () => {
     expect(captured?.aborted).toBe(true)
   })
 
-  it("renders the live transcript and scores it on Done", async () => {
+  it("renders the live transcript and accepts an obvious answer on Done", async () => {
     const fake = makeFakeTranscriber()
     const props = deps({
       voice: true,
@@ -145,11 +181,9 @@ describe("PolyCheckpoint (voice mode)", () => {
     expect(screen.getByText(/last in first out/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole("button", { name: /^done$/i }))
     await waitFor(() =>
-      expect(props.scoreExplanation).toHaveBeenCalledWith({
-        conceptId: "stacks",
-        explanation: "last in first out only the top",
-      }),
+      expect(screen.getByRole("button", { name: /continue/i })).toBeInTheDocument(),
     )
+    expect(props.scoreExplanation).not.toHaveBeenCalled()
   })
 
   it("falls back to the keyboard sheet when the connection fails", async () => {
