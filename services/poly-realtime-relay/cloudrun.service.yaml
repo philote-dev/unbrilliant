@@ -1,0 +1,47 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: poly-realtime-relay
+  annotations:
+    run.googleapis.com/ingress: all
+    autoscaling.knative.dev/minScale: "1"
+    autoscaling.knative.dev/maxScale: "1"
+spec:
+  template:
+    metadata:
+      annotations:
+        run.googleapis.com/sessionAffinity: "true"
+        autoscaling.knative.dev/minScale: "1"
+        autoscaling.knative.dev/maxScale: "1"
+    spec:
+      containerConcurrency: 20
+      timeoutSeconds: 3600
+      containers:
+        - image: REPLACE_WITH_IMAGE_URI
+          ports:
+            - containerPort: 8080
+          env:
+            - name: TRUEFOUNDRY_GATEWAY_BASE_URL
+              value: https://tfy.promptlens.trilogy.com/api/llm
+            - name: RELAY_ALLOWED_ORIGINS
+              value: REPLACE_WITH_ALLOWED_ORIGINS
+            - name: RELAY_ALLOWED_MODELS
+              value: REPLACE_WITH_REALTIME_MODELS
+            - name: RELAY_MAX_CONNECTIONS
+              value: "20"
+            - name: RELAY_MAX_CONNECTIONS_PER_ORIGIN
+              value: "4"
+            - name: RELAY_IDLE_TIMEOUT_MS
+              value: "60000"
+            - name: RELAY_MAX_AUDIO_BYTES
+              value: "32768"
+            - name: AI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: AI_API_KEY
+                  key: latest
+            - name: RELAY_TICKET_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: RELAY_TICKET_SECRET
+                  key: latest

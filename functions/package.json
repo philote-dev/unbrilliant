@@ -9,6 +9,8 @@
   "scripts": {
     "build": "tsc",
     "build:watch": "tsc --watch",
+    "eval:models": "npm run build && node lib/eval/run.js",
+    "smoke:model": "npm run build && node lib/eval/smoke.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "serve": "npm run build && firebase emulators:start --only functions",

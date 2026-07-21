@@ -1,4 +1,4 @@
-import type { Completer } from "../openai"
+import type { Completer } from "../modelProvider"
 import { generateHint, type HintArgs } from "./hint"
 import type { HintCache } from "./hintCache"
 

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest"
 import { precomputeBoundaryHints } from "./precompute"
 import { InMemoryHintCache, hintCacheKey } from "./hintCache"
-import type { Completer } from "../openai"
+import type { Completer } from "../modelProvider"
 import type { HintArgs } from "./hint"
 
 const shape: HintArgs = {

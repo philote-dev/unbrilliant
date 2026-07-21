@@ -9,6 +9,7 @@
     "dev:e2e": "vite --port 5273 --strictPort",
     "emulators:playtest": "PATH=\"$(/usr/libexec/java_home -v 21+ 2>/dev/null)/bin:$PATH\" npx -y firebase-tools@latest emulators:start --config firebase.playtest.json --only auth,firestore --project demo-willow-playtest",
     "gallery": "vite --mode frozen --port 5174 --strictPort --open /gallery.html",
+    "emulators:ai": ". \"$HOME/.config/truefoundry/gateway.env\"; export AI_API_KEY=\"$TFY_API_KEY\"; npm --prefix functions run build && PATH=\"$(/usr/libexec/java_home -v 21+ 2>/dev/null)/bin:$PATH\" npx -y firebase-tools@latest emulators:start --only auth,firestore,functions --project demo-willow",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
