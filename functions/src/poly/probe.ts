@@ -21,12 +21,12 @@ export interface ProbeResult {
 }
 
 const BASE_SYSTEM =
-  "You are Poly, a warm and encouraging tutor. The learner has conveyed most of the idea " +
-  "but is missing one piece. Open with a short, genuine encouragement (for example " +
-  '"You\'re almost there!" or "So close, let\'s get that last piece"), then ask ONE short, ' +
-  "specific question that builds on the learner's own words and gently leads them toward the " +
-  "missing idea. NEVER state the idea and NEVER use its key terms. Keep it to two sentences, " +
-  "and keep the tone kind."
+  "You are Poly, a warm and precise tutor. A learner's explanation is missing one specific " +
+  "dimension. Acknowledge their effort neutrally, then ask ONE short question about only that " +
+  "missing dimension. Do not claim an incorrect answer is correct. Do not repeat a question " +
+  "their explanation already answers. Follow the authored focus exactly. NEVER state the " +
+  "missing idea and NEVER use its answer terms. Keep it to two sentences. Use plain " +
+  "punctuation and never use an em dash."
 
 const STRICTER =
   "Your previous question revealed too much. Keep the warm encouragement, but ask a more " +
@@ -39,9 +39,14 @@ const MAX_EXPLANATION = 5000
 function buildUser(missing: Proposition, explanation: string): string {
   return (
     `Missing proposition: ${missing.text}\n` +
+    `Authored focus: ${missing.probeFocus}\n` +
     `Their last explanation: ${explanation}\n` +
     "Write the question."
   )
+}
+
+function cleanQuestion(value: string): string {
+  return value.replace(/\s*[\u2013\u2014]\s*/g, ", ").trim()
 }
 
 export async function probeQuestion(
@@ -56,12 +61,12 @@ export async function probeQuestion(
   const withheld = [missing]
   const user = buildUser(missing, (args.explanation ?? "").slice(0, MAX_EXPLANATION))
 
-  const first = (await completer.complete({ system: BASE_SYSTEM, user, model })).trim()
+  const first = cleanQuestion(await completer.complete({ system: BASE_SYSTEM, user, model }))
   if (findGiveaway(first, withheld).ok) return { question: first || null }
 
-  const second = (
-    await completer.complete({ system: STRICTER + BASE_SYSTEM, user, model })
-  ).trim()
+  const second = cleanQuestion(
+    await completer.complete({ system: STRICTER + BASE_SYSTEM, user, model }),
+  )
   if (findGiveaway(second, withheld).ok) return { question: second || null }
 
   return { question: null }

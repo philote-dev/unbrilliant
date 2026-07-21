@@ -72,6 +72,31 @@ describe("modelCompleter", () => {
     expect(output).toBe("  hello  ")
   })
 
+  it("forwards an explicit classification temperature", async () => {
+    const create = vi.fn().mockResolvedValue({
+      choices: [{ message: { content: "{}" } }],
+    })
+    const completer = modelCompleter({
+      chat: { completions: { create } },
+    } as never)
+
+    await completer.complete({
+      system: "S",
+      user: "U",
+      model: "m",
+      temperature: 0,
+    })
+
+    expect(create).toHaveBeenCalledWith({
+      model: "m",
+      messages: [
+        { role: "system", content: "S" },
+        { role: "user", content: "U" },
+      ],
+      temperature: 0,
+    })
+  })
+
   it("returns an empty string when the model returns no content", async () => {
     const create = vi.fn().mockResolvedValue({ choices: [] })
     const completer = modelCompleter({
@@ -120,9 +145,10 @@ describe("modelMeasuredCompleter", () => {
 })
 
 describe("modelSpeaker", () => {
-  it("calls audio speech creation and returns the bytes as a Buffer", async () => {
+  it("calls audio speech creation and returns provider-reported MIME metadata", async () => {
     const create = vi.fn().mockResolvedValue({
       arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
+      headers: new Headers({ "content-type": "audio/wav" }),
     })
     const speaker = modelSpeaker({
       audio: { speech: { create } },
@@ -142,13 +168,16 @@ describe("modelSpeaker", () => {
       response_format: "mp3",
       instructions: "Speak warmly.",
     })
-    expect(Buffer.isBuffer(output)).toBe(true)
-    expect([...output]).toEqual([1, 2, 3])
+    expect(output).toEqual({
+      audio: Buffer.from([1, 2, 3]),
+      mime: "audio/wav",
+    })
   })
 
   it("omits instructions when none are provided", async () => {
     const create = vi.fn().mockResolvedValue({
       arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
+      headers: new Headers({ "content-type": "audio/mpeg" }),
     })
     const speaker = modelSpeaker({
       audio: { speech: { create } },

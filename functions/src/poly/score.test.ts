@@ -27,13 +27,12 @@ const base = { conceptId: "stacks", explanation: "last thing in is first out" }
 describe("scoreExplanation", () => {
   it("parses a clean JSON verdict and surfaces the weakest", async () => {
     const c = completer(
-      '{"scores":[{"id":"P1","verdict":"covered"},{"id":"P2","verdict":"missing"},{"id":"P3","verdict":"partial"}],"weakest":"P2"}',
+      '{"scores":[{"id":"P1","verdict":"covered"},{"id":"P2","verdict":"missing"}],"weakest":"P2"}',
     )
     const res = await scoreExplanation(c, "m", base)
     expect(res.scores).toEqual([
       { id: "P1", verdict: "covered" },
       { id: "P2", verdict: "missing" },
-      { id: "P3", verdict: "partial" },
     ])
     expect(res.weakest).toBe("P2")
   })
@@ -44,10 +43,10 @@ describe("scoreExplanation", () => {
     expect(res.scores[0]).toEqual({ id: "P1", verdict: "covered" })
   })
 
-  it("falls back to all-covered (no probe) when the reply is not parseable", async () => {
+  it("fails neutral instead of fabricating coverage when the reply is not parseable", async () => {
     const c = completer("sorry I cannot do that")
     const res = await scoreExplanation(c, "m", base)
-    expect(res.scores.every((s) => s.verdict === "covered")).toBe(true)
+    expect(res.scores).toEqual([])
     expect(res.weakest).toBeNull()
 
     const diagnostic = await scoreExplanationDiagnostic(c, "m", base)
@@ -55,9 +54,102 @@ describe("scoreExplanation", () => {
     expect(diagnostic.parseable).toBe(false)
   })
 
+  it("defaults omitted proposition verdicts to missing rather than covered", async () => {
+    const c = completer('{"scores":[{"id":"P1","verdict":"covered"}],"weakest":null}')
+
+    const res = await scoreExplanation(c, "m", base)
+
+    expect(res.scores).toEqual([
+      { id: "P1", verdict: "covered" },
+      { id: "P2", verdict: "missing" },
+    ])
+    expect(res.weakest).toBe("P2")
+  })
+
+  it("requires explicit independent evidence and treats contradictions as missing", async () => {
+    const c = completer(
+      '{"scores":[{"id":"P1","verdict":"missing"},{"id":"P2","verdict":"covered"}],"weakest":"P1"}',
+    )
+
+    await scoreExplanation(c, "m", {
+      conceptId: "stacks",
+      explanation: "The oldest card leaves first, but I only touch the top.",
+    })
+
+    const request = (c.complete as ReturnType<typeof vi.fn>).mock.calls[0][0]
+    expect(request.system).toContain("Score each proposition independently")
+    expect(request.system).toContain("Do not infer")
+    expect(request.system).toContain("contradicts")
+    expect(request.system).toContain(
+      "Mechanics alone are not partial evidence for an order rule",
+    )
+    expect(request.temperature).toBe(0)
+  })
+
+  it("overrides a model that rewards an explicit Stack order contradiction", async () => {
+    const c = completer(
+      '{"scores":[{"id":"P1","verdict":"covered"},{"id":"P2","verdict":"covered"}],"weakest":null}',
+    )
+
+    const res = await scoreExplanation(c, "m", {
+      conceptId: "stacks",
+      explanation:
+        "The oldest card is on top and comes off first, so stacks are last in first out.",
+    })
+
+    expect(res.scores).toEqual([
+      { id: "P1", verdict: "missing" },
+      { id: "P2", verdict: "covered" },
+    ])
+    expect(res.weakest).toBe("P1")
+  })
+
+  it("does not count Stack mechanics as partial order evidence", async () => {
+    const c = completer(
+      '{"scores":[{"id":"P1","verdict":"partial"},{"id":"P2","verdict":"covered"}],"weakest":"P1"}',
+    )
+
+    const res = await scoreExplanation(c, "m", {
+      conceptId: "stacks",
+      explanation: "You add and remove cards only from the top.",
+    })
+
+    expect(res.scores).toEqual([
+      { id: "P1", verdict: "missing" },
+      { id: "P2", verdict: "covered" },
+    ])
+  })
+
+  it("preserves equivalent Stack order wording as explicit evidence", async () => {
+    const c = completer(
+      '{"scores":[{"id":"P1","verdict":"covered"},{"id":"P2","verdict":"missing"}],"weakest":"P2"}',
+    )
+
+    const res = await scoreExplanation(c, "m", {
+      conceptId: "stacks",
+      explanation: "A stack follows a first in, last out policy.",
+    })
+
+    expect(res.scores[0]).toEqual({ id: "P1", verdict: "covered" })
+  })
+
+  it("preserves a concise Queue line analogy as explicit order evidence", async () => {
+    const c = completer(
+      '{"scores":[{"id":"P1","verdict":"covered"},{"id":"P2","verdict":"covered"}],"weakest":null}',
+    )
+
+    const res = await scoreExplanation(c, "m", {
+      conceptId: "queues",
+      explanation:
+        "A checkout line takes the person at the front first while new people join at the back.",
+    })
+
+    expect(res.scores[0]).toEqual({ id: "P1", verdict: "covered" })
+  })
+
   it("derives the weakest (first missing) when the model omits or mis-states it", async () => {
     const c = completer(
-      '{"scores":[{"id":"P1","verdict":"covered"},{"id":"P2","verdict":"missing"},{"id":"P3","verdict":"missing"}]}',
+      '{"scores":[{"id":"P1","verdict":"covered"},{"id":"P2","verdict":"missing"}]}',
     )
     const res = await scoreExplanation(c, "m", base)
     expect(res.weakest).toBe("P2")

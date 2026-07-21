@@ -2,6 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Voice-path supersession, 2026-07-20:** The direct TTS and Realtime secret
+> instructions below are historical and must not be executed. Current source
+> uses the generic gateway secret and a separate relay ticket secret, with no
+> selected TTS or Realtime model. Follow
+> [`2026-07-20-voice-gateway-evaluation.md`](2026-07-20-voice-gateway-evaluation.md)
+> for current evidence and deployment blockers.
+
 **Goal:** Move Poly text generation and batch transcription to the existing TrueFoundry gateway, preserve provider-neutral feature boundaries, compare low-cost model candidates, and keep TTS and Realtime as explicit direct exceptions until their gateway compatibility gates pass.
 
 **Architecture:** Keep the existing `Completer`, `Speaker`, `Transcriber`, and `RealtimeTokenMinter` capability contracts. Replace provider-named construction and configuration with two focused neutral modules, then route each callable through role-based configuration. Use the existing OpenAI SDK as the current wire client because TrueFoundry exposes documented OpenAI-shaped endpoints; contain direct OpenAI Realtime in its own implementation file.

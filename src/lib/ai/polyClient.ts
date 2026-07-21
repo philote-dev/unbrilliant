@@ -78,6 +78,32 @@ export interface PolyWorkbenchRequest {
   input: Record<string, unknown>
 }
 
+export interface PolyWorkbenchTraceAttempt {
+  request: {
+    system: string
+    user: string
+    model: string
+    temperature?: number
+  }
+  rawResponse: string
+}
+
+export interface PolyWorkbenchDecomposition {
+  conceptId: string
+  propositions: Array<{
+    id: string
+    text: string
+    verdict: Verdict | null
+    probeFocus: string
+  }>
+  selectedProbeId: string | null
+}
+
+export interface PolyWorkbenchDiagnostics {
+  attempts: PolyWorkbenchTraceAttempt[]
+  decomposition: PolyWorkbenchDecomposition | null
+}
+
 export interface PolyWorkbenchResult {
   role: PolyWorkbenchRole
   model: PolyWorkbenchModel
@@ -86,6 +112,7 @@ export interface PolyWorkbenchResult {
   requestCount: number
   usage: ModelPlaygroundResult["usage"]
   estimatedCostUsd: number | null
+  diagnostics: PolyWorkbenchDiagnostics
 }
 
 export async function loadPolyWorkbenchCatalog(): Promise<PolyWorkbenchModel[]> {
@@ -166,6 +193,7 @@ export async function requestProbe(req: ProbeRequest): Promise<ProbeResponse> {
 
 export interface SpeakRequest {
   text: string
+  model?: string
 }
 
 export interface SpeakResponse {
@@ -182,6 +210,7 @@ export async function speak(req: SpeakRequest): Promise<SpeakResponse> {
 export interface TranscribeRequest {
   audio: string
   mime: string
+  model?: string
 }
 
 export interface TranscribeResponse {
@@ -194,17 +223,63 @@ export async function transcribe(req: TranscribeRequest): Promise<TranscribeResp
   return res.data
 }
 
-export interface RealtimeTokenResponse {
-  token: string | null
-  expiresAt: number | null
-  model: string | null
+export type VoiceCapability = "tts" | "batch_stt" | "realtime"
+export type VoiceVerification = "verified" | "pending" | "rejected"
+
+export interface VoiceCapabilityRecord {
+  modelId: string
+  capability: VoiceCapability
+  audio: {
+    inputMimeTypes?: string[]
+    outputMimeTypes?: string[]
+    encoding?: "pcm16"
+    sampleRateHz?: number
+    voiceControl?: string
+    instructions?: boolean
+  }
+  referencePrice: {
+    amountUsd: number | null
+    unit: string
+  }
+  verification: VoiceVerification
+  productionDefault?: boolean
 }
 
-export async function realtimeToken(): Promise<RealtimeTokenResponse> {
-  const callable = httpsCallable<Record<string, never>, RealtimeTokenResponse>(
+export interface VoiceCatalogResponse {
+  candidates: VoiceCapabilityRecord[]
+  productionDefaults: Record<VoiceCapability, string | null>
+}
+
+export async function loadVoiceCatalog(): Promise<VoiceCatalogResponse> {
+  const callable = httpsCallable<Record<string, never>, VoiceCatalogResponse>(
     functions,
-    "polyRealtimeToken",
+    "polyVoiceCatalog",
   )
   const res = await callable({})
+  return res.data
+}
+
+export interface RealtimeSessionRequest {
+  model?: string
+}
+
+export interface RealtimeSessionResponse {
+  relayUrl: string
+  ticket: string
+  expiresAt: number
+  model: string
+}
+
+export async function realtimeSession(
+  request: RealtimeSessionRequest = {},
+): Promise<RealtimeSessionResponse> {
+  const callable = httpsCallable<
+    RealtimeSessionRequest,
+    RealtimeSessionResponse
+  >(
+    functions,
+    "polyRealtimeSession",
+  )
+  const res = await callable(request)
   return res.data
 }

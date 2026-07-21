@@ -106,7 +106,19 @@ describe("Poly workbench client helpers", () => {
   it("runs one selected role through the emulator-only workbench callable", async () => {
     const { runPolyWorkbenchRole } = await import("./polyClient")
     mockCallable.mockResolvedValue({
-      data: { role: "hint", output: { hint: "Look at the top card." } },
+      data: {
+        role: "hint",
+        output: { hint: "Look at the top card." },
+        diagnostics: {
+          attempts: [
+            {
+              request: { system: "system prompt", user: "user prompt", model: "model" },
+              rawResponse: "raw completion",
+            },
+          ],
+          decomposition: null,
+        },
+      },
     })
 
     await expect(
@@ -119,6 +131,7 @@ describe("Poly workbench client helpers", () => {
     ).resolves.toMatchObject({
       role: "hint",
       output: { hint: "Look at the top card." },
+      diagnostics: { attempts: [{ rawResponse: "raw completion" }] },
     })
     expect(vi.mocked(httpsCallable)).toHaveBeenCalledWith(expect.anything(), "polyWorkbenchRole")
   })
@@ -131,31 +144,97 @@ describe("voice client helpers", () => {
     const { speak } = await import("./polyClient")
     const { httpsCallable } = await import("firebase/functions")
     mockCallable.mockResolvedValue({ data: { audio: "QUJD", mime: "audio/mpeg" } })
-    const res = await speak({ text: "hello" })
+    const res = await speak({ text: "hello", model: "gateway/tts" })
     expect(res).toEqual({ audio: "QUJD", mime: "audio/mpeg" })
     expect(vi.mocked(httpsCallable)).toHaveBeenCalledWith(expect.anything(), "polySpeak")
+    expect(mockCallable).toHaveBeenCalledWith({
+      text: "hello",
+      model: "gateway/tts",
+    })
   })
 
   it("transcribe calls polyTranscribe and returns its data", async () => {
     const { transcribe } = await import("./polyClient")
     const { httpsCallable } = await import("firebase/functions")
     mockCallable.mockResolvedValue({ data: { text: "spoken" } })
-    const res = await transcribe({ audio: "QUJD", mime: "audio/webm" })
+    const res = await transcribe({
+      audio: "QUJD",
+      mime: "audio/webm",
+      model: "gateway/stt",
+    })
     expect(res).toEqual({ text: "spoken" })
     expect(vi.mocked(httpsCallable)).toHaveBeenCalledWith(expect.anything(), "polyTranscribe")
+    expect(mockCallable).toHaveBeenCalledWith({
+      audio: "QUJD",
+      mime: "audio/webm",
+      model: "gateway/stt",
+    })
   })
 
-  it("realtimeToken calls polyRealtimeToken and returns its data", async () => {
-    const { realtimeToken } = await import("./polyClient")
+  it("loads the emulator-only voice capability catalog", async () => {
+    const { loadVoiceCatalog } = await import("./polyClient")
     const { httpsCallable } = await import("firebase/functions")
     mockCallable.mockResolvedValue({
-      data: { token: "ek_x", expiresAt: 123, model: "gpt-4o-transcribe" },
+      data: {
+        candidates: [
+          {
+            modelId: "gateway/stt",
+            capability: "batch_stt",
+            audio: { inputMimeTypes: ["audio/webm"] },
+            referencePrice: { amountUsd: 0.006, unit: "audio minute" },
+            verification: "verified",
+            productionDefault: true,
+          },
+        ],
+        productionDefaults: {
+          tts: null,
+          batch_stt: "gateway/stt",
+          realtime: "gateway/realtime",
+        },
+      },
     })
-    const res = await realtimeToken()
-    expect(res).toEqual({ token: "ek_x", expiresAt: 123, model: "gpt-4o-transcribe" })
+
+    await expect(loadVoiceCatalog()).resolves.toEqual({
+      candidates: [
+        expect.objectContaining({
+          modelId: "gateway/stt",
+          capability: "batch_stt",
+        }),
+      ],
+      productionDefaults: expect.objectContaining({
+        batch_stt: "gateway/stt",
+      }),
+    })
     expect(vi.mocked(httpsCallable)).toHaveBeenCalledWith(
       expect.anything(),
-      "polyRealtimeToken",
+      "polyVoiceCatalog",
     )
+  })
+
+  it("realtimeSession calls polyRealtimeSession with the selected model", async () => {
+    const { realtimeSession } = await import("./polyClient")
+    const { httpsCallable } = await import("firebase/functions")
+    mockCallable.mockResolvedValue({
+      data: {
+        relayUrl: "wss://relay.example/realtime",
+        ticket: "header.payload.signature",
+        expiresAt: 123,
+        model: "openai-group/realtime",
+      },
+    })
+    const res = await realtimeSession({ model: "openai-group/realtime" })
+    expect(res).toEqual({
+      relayUrl: "wss://relay.example/realtime",
+      ticket: "header.payload.signature",
+      expiresAt: 123,
+      model: "openai-group/realtime",
+    })
+    expect(vi.mocked(httpsCallable)).toHaveBeenCalledWith(
+      expect.anything(),
+      "polyRealtimeSession",
+    )
+    expect(mockCallable).toHaveBeenCalledWith({
+      model: "openai-group/realtime",
+    })
   })
 })

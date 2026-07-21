@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-16
 **Campaign:** `model-provider-2026-07-16`
-**Status:** Evidence collected; owner quality review pending
+**Status:** Initial evidence plus targeted teach-back calibration
 **Scope:** Local opt-in gateway smoke and bounded synthetic-fixture evaluation
 
 No credential, request header, fixture input, learner text, model output,
@@ -93,10 +93,32 @@ usefulness gates.
   scores 55.6% automated fixture agreement, 100.0% parseable, p95 551 ms;
   probes 33.3%, p95 384 ms.
 
-Qwen is the only candidate that cleared every automated numerical gate. This is
-not a selection. The report does not establish owner-reviewed hint usefulness,
-zero giveaway failures, zero direct proposition leaks, or comparative billed
-cost.
+Qwen was the only candidate that cleared every original automated numerical
+gate. The original fixture pool did not adequately distinguish order-only,
+mechanism-only, contradictory, and explicitly wrong teach-back explanations.
+
+## Post-campaign teach-back calibration
+
+The scorer prompt was tightened to grade each proposition independently, avoid
+inferring related propositions, and treat contradictions as missing. Missing
+JSON rows no longer fabricate coverage, malformed output returns a neutral
+empty result, and classification runs at temperature zero.
+
+A protected local calibration was later expanded to 16 synthetic Stack and
+Queue cases: full correct explanations, correct analogies, order-only answers,
+mechanism-only answers, wrong order rules, contradictions, add-end-only answers,
+and remove-end-only answers. Under the concept-specific pass policy requiring
+both order and access mechanism:
+
+- `openai-group/gpt-5.4-mini`: 16/16 final decisions matched
+- `openai-group/gpt-5.4-nano`: 10/12 decisions matched in the earlier suite
+- `aws-bedrock/qwen.qwen3-32b-v1-0`: 9/12 decisions matched in the earlier suite
+
+The final Mini result followed explicit independent-proposition rules and
+deterministic contradiction guards. Mini also generated focused follow-up probes
+for order-only and mechanism-only answers without repeating the idea the learner
+already supplied. Qwen retains the strongest original hint evidence. The source
+assignments are therefore Qwen for hints and Mini for scoring and probes.
 
 ## Cost and selection status
 
@@ -107,11 +129,15 @@ reviewed when available, but this repository neither guarantees nor enforces a
 USD cap. Historical cost remains unavailable, so no cost-based ranking is
 claimed.
 
-No owner quality acceptance occurred. Therefore:
+Current source defaults:
 
-- no candidate is labeled selected
-- `AI_TEXT_MODEL=openai-group/gpt-5.4-nano` remains the baseline
-- no `AI_HINT_MODEL`, `AI_SCORE_MODEL`, or `AI_PROBE_MODEL` override is added
+- health: `openai-group/gpt-5.4-nano`
+- hint: `aws-bedrock/qwen.qwen3-32b-v1-0`
+- score: `openai-group/gpt-5.4-mini`
+- probe: `openai-group/gpt-5.4-mini`
+
+These remain overridable through `AI_TEXT_MODEL` or the role-specific
+environment variables. This source selection is not evidence of deployment.
 
 ## TTS gate decision
 
@@ -126,9 +152,24 @@ success. For each candidate:
 - browser playback: not established because no audio was returned
 
 Non-empty bytes were not inferred, and no format or playback claim was made.
-TTS is retained as a direct OpenAI exception using `gpt-4o-mini-tts`, voice
-`alloy`, and the dedicated `OPENAI_TTS_API_KEY`. No translation layer or TTS
-production change is added.
+The 2026-07-20 follow-up tested both scoped and unscoped forms of the two TTS
+model names with current and minimal request bodies. All eight requests returned
+HTTP 400 without audio. No direct TTS exception remains in source,
+`AI_TTS_MODEL` has no fallback, and the feature fails soft to text.
 
-Realtime remains a direct OpenAI exception using `gpt-4o-transcribe` and the
-dedicated `OPENAI_REALTIME_API_KEY`.
+The final learner voice decision is gateway-only batch STT. The Stack and Queue
+checkpoint records a complete clip, calls `polyTranscribe` after recording
+stops, and uses only a non-empty final transcript for teach-back scoring. The UI
+shows recording and transcribing states, never displays an interim transcript,
+and falls back to keyboard input and Continue when either browser recording or
+transcription fails.
+
+The generic Realtime server-side relay remains isolated for future access with
+no direct provider credential in browser code. The current lesson never
+requests a session or opens a relay connection. The historical configured
+candidate was absent from the authorized model catalog and its gateway
+WebSocket upgrade returned HTTP 404. No Realtime candidate is now present in
+the capability registry, `AI_REALTIME_MODEL` has no fallback, and session
+issuance fails closed. See
+[the dated voice gateway evaluation](2026-07-20-voice-gateway-evaluation.md) for
+request counts, format evidence, and deployment blockers.

@@ -18,43 +18,22 @@ export function mergeScores(prev: PropScore[], next: PropScore[]): PropScore[] {
   return order.map((id) => ({ id, verdict: best.get(id)! }))
 }
 
-/** Looser pass: succeed if nothing is missing (partial counts), or if at least
- * two-thirds of the propositions are fully covered. Empty scores never pass (a
- * scoring failure must not read as success). Non-gating either way. */
-export function isTeachbackPass(scores: PropScore[]): boolean {
-  if (scores.length === 0) return false
-  const covered = scores.filter((sc) => sc.verdict === "covered").length
-  const missing = scores.filter((sc) => sc.verdict === "missing").length
-  if (missing === 0) return true
-  return covered >= Math.ceil((2 / 3) * scores.length)
-}
-
 /**
- * A conservative acceptance floor for obvious, complete explanations. This
- * keeps a model's occasional false negative from turning a confidence check
- * into a needless corrective loop. Ambiguous wording still goes to the model.
+ * Stacks and queues need both independent dimensions: the removal order and the
+ * access mechanism that creates it. Other concepts retain the two-of-three
+ * confidence threshold. Empty scores never pass, and the checkpoint remains
+ * non-gating either way.
  */
-export function hasClearCoreExplanation(conceptId: string, explanation: string): boolean {
-  const text = explanation.toLowerCase()
-  if (conceptId === "stacks") {
-    const namesRecent = /\b(newest|most recent|last)\b/.test(text)
-    const namesAccessible = /\b(top|surface|reachable|reach)\b/.test(text)
-    const namesRemovalOrder = /\b(first|before|next)\b/.test(text)
-    return namesRecent && namesAccessible && namesRemovalOrder
+export function isTeachbackPass(conceptId: string, scores: PropScore[]): boolean {
+  if (scores.length === 0) return false
+  if (conceptId === "stacks" || conceptId === "queues") {
+    const covered = new Set(
+      scores.filter((score) => score.verdict === "covered").map((score) => score.id),
+    )
+    return covered.has("P1") && covered.has("P2")
   }
-  if (conceptId === "queues") {
-    const namesArrival = /\b(join|enter|arrive)\w*/.test(text)
-    const namesBothEnds = /\b(back|rear|end)\b/.test(text) && /\b(front|other end)\b/.test(text)
-    const namesDepartureOrder = /\b(first|longest waiting|oldest|served)\b/.test(text)
-    return namesArrival && namesBothEnds && namesDepartureOrder
-  }
-  if (conceptId === "arrays") {
-    const namesFull = /\b(full|no room|no space|out of space)\b/.test(text)
-    const namesGrowth = /\b(bigger|double|grow|more space)\b/.test(text)
-    const namesCopyCost = /\b(copy|move|shift)\w*/.test(text)
-    return namesFull && namesGrowth && namesCopyCost
-  }
-  return false
+  const covered = scores.filter((sc) => sc.verdict === "covered").length
+  return covered >= Math.ceil((2 / 3) * scores.length)
 }
 
 /** The next gap to probe: the first missing, else the first partial, else none. */

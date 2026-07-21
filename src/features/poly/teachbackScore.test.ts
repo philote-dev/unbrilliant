@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest"
 import {
-  hasClearCoreExplanation,
   isTeachbackPass,
   mergeScores,
   pickWeakest,
@@ -32,26 +31,59 @@ describe("mergeScores", () => {
 })
 
 describe("isTeachbackPass", () => {
-  it("passes when nothing is missing (partial counts)", () => {
-    expect(isTeachbackPass([s("P1", "covered"), s("P2", "partial"), s("P3", "partial")])).toBe(
-      true,
-    )
+  it("requires both order and access for stacks", () => {
+    expect(
+      isTeachbackPass("stacks", [
+        s("P1", "covered"),
+        s("P2", "covered"),
+        s("P3", "missing"),
+      ]),
+    ).toBe(true)
+    expect(
+      isTeachbackPass("stacks", [
+        s("P1", "covered"),
+        s("P2", "missing"),
+        s("P3", "covered"),
+      ]),
+    ).toBe(false)
+    expect(
+      isTeachbackPass("stacks", [
+        s("P1", "missing"),
+        s("P2", "covered"),
+        s("P3", "covered"),
+      ]),
+    ).toBe(false)
   })
 
-  it("passes on two-thirds covered even with one missing", () => {
-    expect(isTeachbackPass([s("P1", "covered"), s("P2", "covered"), s("P3", "missing")])).toBe(
-      true,
-    )
+  it("requires both order and two-end mechanism for queues", () => {
+    expect(
+      isTeachbackPass("queues", [
+        s("P1", "covered"),
+        s("P2", "covered"),
+        s("P3", "missing"),
+      ]),
+    ).toBe(true)
+    expect(
+      isTeachbackPass("queues", [
+        s("P1", "covered"),
+        s("P2", "missing"),
+        s("P3", "covered"),
+      ]),
+    ).toBe(false)
   })
 
-  it("fails when the majority is missing", () => {
-    expect(isTeachbackPass([s("P1", "covered"), s("P2", "missing"), s("P3", "missing")])).toBe(
-      false,
-    )
+  it("keeps the two-of-three policy for other concepts", () => {
+    expect(
+      isTeachbackPass("arrays", [
+        s("P1", "covered"),
+        s("P2", "covered"),
+        s("P3", "missing"),
+      ]),
+    ).toBe(true)
   })
 
   it("never passes empty scores", () => {
-    expect(isTeachbackPass([])).toBe(false)
+    expect(isTeachbackPass("stacks", [])).toBe(false)
   })
 })
 
@@ -60,28 +92,5 @@ describe("pickWeakest", () => {
     expect(pickWeakest([s("P1", "covered"), s("P2", "partial"), s("P3", "missing")])).toBe("P3")
     expect(pickWeakest([s("P1", "covered"), s("P2", "partial")])).toBe("P2")
     expect(pickWeakest([s("P1", "covered")])).toBeNull()
-  })
-})
-
-describe("hasClearCoreExplanation", () => {
-  it.each([
-    [
-      "stacks",
-      "The newest card is on top, so it is the first card you can take off.",
-    ],
-    [
-      "queues",
-      "People join at the back and the person waiting at the front is served first.",
-    ],
-    [
-      "arrays",
-      "When the array is full, make it much bigger so you do not copy every item each time you add one.",
-    ],
-  ])("accepts a clear, good-enough %s explanation before model scoring", (conceptId, explanation) => {
-    expect(hasClearCoreExplanation(conceptId, explanation)).toBe(true)
-  })
-
-  it("does not accept a vague explanation without the core relationship", () => {
-    expect(hasClearCoreExplanation("stacks", "A stack stores cards.")).toBe(false)
   })
 })

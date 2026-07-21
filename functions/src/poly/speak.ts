@@ -2,13 +2,16 @@ import { logger } from "firebase-functions"
 import { onCall } from "firebase-functions/https"
 import { createSpeaker, type Speaker } from "../modelProvider"
 import {
-  OPENAI_TTS_API_KEY,
+  AI_API_KEY,
+  resolveProviderSettings,
   resolveTtsModel,
   resolveTtsVoice,
 } from "../modelConfig"
+import { resolveVoiceModelRequest } from "../voiceCatalog"
 
 export interface SpeakArgs {
   text: string
+  model?: string
 }
 
 export interface SpeakResult {
@@ -31,40 +34,39 @@ export async function synthesizeSpeech(
 ): Promise<SpeakResult> {
   const text = (args?.text ?? "").trim().slice(0, MAX_TEXT)
   if (!text) return { audio: null, mime: null }
-  const buf = await speaker.speak({ text, model, voice, instructions: POLY_INSTRUCTIONS })
-  // mime is coupled to OpenAI's mp3 default response_format for TTS audio.
-  return { audio: buf.toString("base64"), mime: "audio/mpeg" }
+  const result = await speaker.speak({ text, model, voice, instructions: POLY_INSTRUCTIONS })
+  return { audio: result.audio.toString("base64"), mime: result.mime }
 }
 
 export const polySpeak = onCall(
-  { secrets: [OPENAI_TTS_API_KEY] },
+  { secrets: [AI_API_KEY] },
   async (request): Promise<SpeakResult> => {
+    let provider = "unknown"
     let model = "unknown"
     let voice = "unknown"
     try {
-      // Keep this direct path until the TTS compatibility task provides removal
-      // evidence. Text gateway success alone is not sufficient.
-      const settings = {
-        provider: "openai" as const,
-        apiKey: OPENAI_TTS_API_KEY.value(),
-        baseURL: undefined,
-        metadata: {
-          feature: "tts",
-          user_id: request.auth?.uid ?? "anonymous",
-        },
-      }
-      model = resolveTtsModel()
+      const settings = resolveProviderSettings(AI_API_KEY.value(), {
+        feature: "tts",
+        user_id: request.auth?.uid ?? "anonymous",
+      })
+      provider = settings.provider
+      const args = request.data as SpeakArgs
       voice = resolveTtsVoice()
+      model = resolveVoiceModelRequest(
+        "tts",
+        args.model,
+        resolveTtsModel(),
+      )
       return await synthesizeSpeech(
         createSpeaker(settings),
         model,
         voice,
-        request.data as SpeakArgs,
+        args,
       )
     } catch (error) {
       logger.error("polySpeak failed", {
         feature: "tts",
-        provider: "openai",
+        provider,
         model,
         voice,
         error: error instanceof Error ? error.name : "unknown",

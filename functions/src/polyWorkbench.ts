@@ -11,6 +11,7 @@ import {
 import { estimateCostUsd, PLAYGROUND_MODELS, type PlaygroundModel } from "./modelPlayground"
 import { generateHint, type HintArgs, type HintResult } from "./poly/hint"
 import { probeQuestion, type ProbeArgs, type ProbeResult } from "./poly/probe"
+import { rubricFor } from "./poly/rubrics"
 import { scoreExplanationDiagnostic, type ScoreArgs, type ScoreResult } from "./poly/score"
 
 export type PolyWorkbenchRole = "hint" | "score" | "probe"
@@ -23,6 +24,32 @@ export interface PolyWorkbenchRequest {
   input: Record<string, unknown>
 }
 
+export interface WorkbenchTraceAttempt {
+  request: {
+    system: string
+    user: string
+    model: string
+    temperature?: number
+  }
+  rawResponse: string
+}
+
+export interface WorkbenchDecomposition {
+  conceptId: string
+  propositions: Array<{
+    id: string
+    text: string
+    verdict: "covered" | "partial" | "missing" | null
+    probeFocus: string
+  }>
+  selectedProbeId: string | null
+}
+
+export interface WorkbenchDiagnostics {
+  attempts: WorkbenchTraceAttempt[]
+  decomposition: WorkbenchDecomposition | null
+}
+
 export interface PolyWorkbenchResult {
   role: PolyWorkbenchRole
   model: PlaygroundModel
@@ -31,6 +58,7 @@ export interface PolyWorkbenchResult {
   requestCount: number
   usage: CompletionUsage
   estimatedCostUsd: number | null
+  diagnostics: WorkbenchDiagnostics
 }
 
 export interface PolyWorkbenchDependencies {
@@ -122,6 +150,7 @@ interface UsageTracker {
   completer: Completer
   usage(): CompletionUsage
   requestCount(): number
+  attempts(): WorkbenchTraceAttempt[]
 }
 
 function trackUsage(completer: MeasuredCompleter): UsageTracker {
@@ -130,12 +159,22 @@ function trackUsage(completer: MeasuredCompleter): UsageTracker {
   let totalTokens = 0
   let completeUsage = true
   let count = 0
+  const attempts: WorkbenchTraceAttempt[] = []
 
   return {
     completer: {
       async complete(request) {
         const result = await completer.complete(request)
         count += 1
+        attempts.push({
+          request: {
+            system: request.system,
+            user: request.user,
+            model: request.model,
+            ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
+          },
+          rawResponse: result.content,
+        })
         if (
           result.usage.inputTokens === null ||
           result.usage.outputTokens === null ||
@@ -155,6 +194,40 @@ function trackUsage(completer: MeasuredCompleter): UsageTracker {
         ? { inputTokens, outputTokens, totalTokens }
         : { inputTokens: null, outputTokens: null, totalTokens: null },
     requestCount: () => count,
+    attempts: () => attempts,
+  }
+}
+
+function buildDecomposition(
+  role: PolyWorkbenchRole,
+  input: Record<string, unknown>,
+  output: HintResult | ScoreResult | ProbeResult,
+): WorkbenchDecomposition | null {
+  if (role === "hint") return null
+  const conceptId = (input as unknown as ScoreArgs).conceptId
+  const rubric = rubricFor(conceptId)
+  if (!rubric) return null
+  const scoreById =
+    role === "score"
+      ? new Map((output as ScoreResult).scores.map((score) => [score.id, score.verdict]))
+      : new Map<string, "covered" | "partial" | "missing">()
+  const selectedProbeId =
+    role === "score"
+      ? (output as ScoreResult).weakest
+      : (input as unknown as ProbeArgs).propositionId
+  const propositions =
+    role === "probe"
+      ? rubric.propositions.filter((proposition) => proposition.id === selectedProbeId)
+      : rubric.propositions
+  return {
+    conceptId,
+    propositions: propositions.map((proposition) => ({
+      id: proposition.id,
+      text: proposition.text,
+      verdict: scoreById.get(proposition.id) ?? null,
+      probeFocus: proposition.probeFocus,
+    })),
+    selectedProbeId,
   }
 }
 
@@ -194,6 +267,10 @@ export async function runWorkbenchRole(
     requestCount: tracker.requestCount(),
     usage,
     estimatedCostUsd: estimateCostUsd(request.model, usage),
+    diagnostics: {
+      attempts: tracker.attempts(),
+      decomposition: buildDecomposition(request.role, request.input, output),
+    },
   }
 }
 

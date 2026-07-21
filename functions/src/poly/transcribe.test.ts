@@ -18,6 +18,7 @@ const originalEnv = {
   AI_PROVIDER: process.env.AI_PROVIDER,
   AI_STT_MODEL: process.env.AI_STT_MODEL,
   OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+  FUNCTIONS_EMULATOR: process.env.FUNCTIONS_EMULATOR,
 }
 
 afterEach(() => {
@@ -56,6 +57,22 @@ describe("transcribeAudio", () => {
     const arg = (t.transcribe as ReturnType<typeof vi.fn>).mock.calls[0][0]
     expect(arg.filename).toBe("speech.webm")
     expect(arg.model).toBe("m")
+  })
+
+  it.each([
+    ["audio/webm;codecs=opus", "speech.webm"],
+    ["audio/ogg;codecs=opus", "speech.ogg"],
+    ["audio/wav", "speech.wav"],
+    ["audio/mp4", "speech.mp4"],
+    ["audio/mpeg", "speech.mp3"],
+  ])("uses a provider-compatible filename for %s", async (mime, filename) => {
+    const t = fakeTranscriber("spoken answer")
+
+    await transcribeAudio(t, "m", { audio: b64([1, 2, 3]), mime })
+
+    expect(t.transcribe).toHaveBeenCalledWith(
+      expect.objectContaining({ filename }),
+    )
   })
 
   it("returns null text for empty audio without calling the transcriber", async () => {
@@ -112,6 +129,28 @@ describe("polyTranscribe callable", () => {
       expect.objectContaining({ model: "gateway-stt-model" }),
     )
     expect(result).toEqual({ text: "transcript" })
+  })
+
+  it("uses a verified emulator candidate selected by Voice Lab", async () => {
+    process.env.AI_API_KEY = "gateway-test-key"
+    process.env.AI_PROVIDER = "truefoundry"
+    process.env.AI_STT_MODEL = "configured-stt-model"
+    process.env.FUNCTIONS_EMULATOR = "true"
+    const transcriber = fakeTranscriber("transcript")
+    createTranscriberMock.mockReturnValue(transcriber)
+
+    await polyTranscribe.run({
+      auth: { uid: "learner" },
+      data: {
+        audio: b64([1, 2, 3]),
+        mime: "audio/webm",
+        model: "openai-group/whisper-1",
+      },
+    } as Parameters<typeof polyTranscribe.run>[0])
+
+    expect(transcriber.transcribe).toHaveBeenCalledWith(
+      expect.objectContaining({ model: "openai-group/whisper-1" }),
+    )
   })
 
   it("contains provider configuration failures with safe diagnostics", async () => {

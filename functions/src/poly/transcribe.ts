@@ -6,10 +6,12 @@ import {
   resolveProviderSettings,
   resolveSttModel,
 } from "../modelConfig"
+import { resolveVoiceModelRequest } from "../voiceCatalog"
 
 export interface TranscribeArgs {
   audio: string // base64-encoded audio bytes
   mime: string
+  model?: string
 }
 
 export interface TranscribeResult {
@@ -54,11 +56,16 @@ export const polyTranscribe = onCall(
         user_id: request.auth?.uid ?? "anonymous",
       })
       provider = settings.provider
-      model = resolveSttModel()
+      const args = request.data as TranscribeArgs
+      model = resolveVoiceModelRequest(
+        "batch_stt",
+        args.model,
+        resolveSttModel(),
+      )
       return await transcribeAudio(
         createTranscriber(settings),
         model,
-        request.data as TranscribeArgs,
+        args,
       )
     } catch (error) {
       logger.error("polyTranscribe failed", {

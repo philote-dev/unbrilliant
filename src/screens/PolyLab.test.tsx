@@ -18,6 +18,9 @@ vi.mock("@/lessons/stacksQueues/PolyCheckpoint", () => ({
     <div>{voice ? "Voice checkpoint" : "Keyboard checkpoint"}</div>
   ),
 }))
+vi.mock("./polyLab/VoiceLab", () => ({
+  VoiceLab: () => <section><h2>Voice Lab</h2></section>,
+}))
 
 import { PolyLab } from "./PolyLab"
 
@@ -36,6 +39,13 @@ const catalog = [
     outputUsdPerMillion: 0.78,
     priceReference: "AWS Bedrock US list price",
   },
+  {
+    id: "openai-group/gpt-5.4-mini",
+    label: "GPT-5.4 mini",
+    inputUsdPerMillion: 0.75,
+    outputUsdPerMillion: 4.5,
+    priceReference: "OpenAI list price",
+  },
 ]
 
 describe("PolyLab workbench", () => {
@@ -44,16 +54,25 @@ describe("PolyLab workbench", () => {
     render(<PolyLab />)
 
     await waitFor(() => expect(screen.getByLabelText("Hint model")).toBeEnabled())
+    expect(screen.getByLabelText("Hint model")).toHaveValue(
+      "aws-bedrock/qwen.qwen3-32b-v1-0",
+    )
+    expect(screen.getByLabelText("Score model")).toHaveValue("openai-group/gpt-5.4-mini")
+    expect(screen.getByLabelText("Probe model")).toHaveValue("openai-group/gpt-5.4-mini")
+    expect(screen.getByRole("heading", { name: "Voice Lab" })).toBeInTheDocument()
+
     await userEvent.selectOptions(
       screen.getByLabelText("Score model"),
       "aws-bedrock/qwen.qwen3-32b-v1-0",
     )
 
-    expect(screen.getByLabelText("Hint model")).toHaveValue("openai-group/gpt-5.4-nano")
+    expect(screen.getByLabelText("Hint model")).toHaveValue(
+      "aws-bedrock/qwen.qwen3-32b-v1-0",
+    )
     expect(screen.getByLabelText("Score model")).toHaveValue(
       "aws-bedrock/qwen.qwen3-32b-v1-0",
     )
-    expect(screen.getByLabelText("Probe model")).toHaveValue("openai-group/gpt-5.4-nano")
+    expect(screen.getByLabelText("Probe model")).toHaveValue("openai-group/gpt-5.4-mini")
     expect(screen.getByRole("heading", { name: "Hint" })).toBeInTheDocument()
     expect(screen.getByRole("heading", { name: "Teach-back: keyboard" })).toBeInTheDocument()
     expect(screen.getByRole("heading", { name: "Teach-back: voice" })).toBeInTheDocument()
@@ -89,6 +108,9 @@ describe("PolyLab workbench", () => {
       ),
     )
     expect(screen.getByText("Which card can you reach next?")).toBeInTheDocument()
+    expect(screen.getByText("Exchange Inspector")).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Teach-back: keyboard" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Teach-back: voice" })).toBeInTheDocument()
   })
 
   it("waits for an explicit action before opening the live microphone checkpoint", async () => {

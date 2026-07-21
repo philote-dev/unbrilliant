@@ -5,9 +5,13 @@ import { targetsForSkill } from "./skillMap"
 import type { Proposition } from "./types"
 
 const props: Proposition[] = [
-  { id: "P1", text: "LIFO", answerTokens: ["lifo", "last in first out"] },
-  { id: "P2", text: "top only", answerTokens: ["top"] },
-  { id: "P3", text: "consequence", answerTokens: [""] },
+  {
+    id: "P1",
+    text: "LIFO",
+    answerTokens: ["lifo", "last in first out"],
+    probeFocus: "Ask about order.",
+  },
+  { id: "P2", text: "top only", answerTokens: ["top"], probeFocus: "Ask about access." },
 ]
 
 describe("findGiveaway", () => {
@@ -26,10 +30,6 @@ describe("findGiveaway", () => {
 
   it("matches multi-word tokens as substrings", () => {
     expect(findGiveaway("that is last in first out", props).leaked).toContain("P1")
-  })
-
-  it("never flags on empty tokens (P3 with a blank token is not a match)", () => {
-    expect(findGiveaway("anything at all", [props[2]])).toEqual({ ok: true, leaked: [] })
   })
 
   it("reports every leaked proposition", () => {

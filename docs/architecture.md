@@ -19,45 +19,97 @@ provider credentials in separate server-side secrets. Poly scores a learner's
 typed self-explanation at each concept checkpoint and gives action-grounded hints.
 Every call is non-gating and falls back to the deterministic lesson on failure.
 
-The browser boundary remains seven Firebase callable functions with unchanged
-names and response shapes: `polyHealthCheck`, `polyHint`, `polyScore`,
-`polyProbe`, `polySpeak`, `polyTranscribe`, and `polyRealtimeToken`.
+The active production lesson browser boundary consists of six Firebase callable
+functions: `polyHealthCheck`, `polyHint`, `polyScore`, `polyProbe`, `polySpeak`,
+and `polyTranscribe`. The implemented `polyRealtimeSession` callable and Cloud
+Run relay remain isolated for possible future access, but no current lesson
+path invokes them. The emulator-only `polyVoiceCatalog` callable returns
+currently authorized, registry-verified voice candidates plus separately
+labeled configured defaults for local diagnostics.
 
 Current source assignments and evidence status:
 
-- **Text: configured gateway path, baseline smoke-tested.** Health, hints, scores,
-  and probes use `AI_API_KEY`, `AI_BASE_URL`, and the shared
-  `AI_TEXT_MODEL=openai-group/gpt-5.4-nano` baseline. The live baseline smoke
-  passed. Qwen was the only automated numerical passer, but no candidate is
-  selected because owner quality review remains pending. Historical billed cost
-  is unavailable. Nano remains the unchanged baseline with no role override.
-- **Batch STT: gateway smoke-tested, not deployed.**
-  `polyTranscribe` uses the gateway secret and
-  `AI_STT_MODEL=openai-group/whisper-1`. The original smoke failed locally with
-  `ENOENT` before dispatch because its path was wrong for the Functions working
-  directory. A corrected-path AIFF-C diagnostic reached the gateway but received
-  redacted HTTP 400 because AIFF is unsupported. A 16-bit mono 16 kHz WAV then
-  passed in 1859 ms with transcript length 77. The callable still returns `null`
-  on failure and the UI falls back to typed input.
-- **TTS: retained as a direct OpenAI exception.** Both catalog-present gateway
-  candidates failed the current speech endpoint request before returning audio.
-  Required format, voice, instructions, and playback gates remain unestablished.
-  `polySpeak` therefore keeps `gpt-4o-mini-tts`, voice `alloy`, and the dedicated
-  `OPENAI_TTS_API_KEY`; failures return null audio and preserve the text path.
-- **Live voice: retained as a direct OpenAI exception.** The browser connects
-  directly to OpenAI over WebRTC using a short-lived token minted by
-  `polyRealtimeToken`. The direct model is `gpt-4o-transcribe`, and only the
-  server-side `OPENAI_REALTIME_API_KEY` can mint the token. No provider master key
-  reaches the browser. Token, microphone, or connection failures fall back to
-  typed input.
+- **Text: configured gateway path with calibrated role defaults.** Health uses
+  `openai-group/gpt-5.4-nano`, hints use
+  `aws-bedrock/qwen.qwen3-32b-v1-0`, and teach-back scoring and probes use
+  `openai-group/gpt-5.4-mini`. A shared `AI_TEXT_MODEL` still overrides every
+  role, while `AI_HINT_MODEL`, `AI_SCORE_MODEL`, and `AI_PROBE_MODEL` override
+  one role. Mini classified all 16 reviewed post-migration Stack and Queue
+  calibration cases correctly after scorer hardening and deterministic
+  contradiction guards. Qwen
+  retains the strongest bounded hint evidence. Historical billed cost remains
+  unavailable.
+- **Batch STT: selected gateway-only lesson input, verified locally, not
+  deployed.**
+  `polyTranscribe` uses the gateway secret and the source default
+  `AI_STT_MODEL=openai-group/whisper-1`. Both the scoped ID and `whisper-1`
+  returned non-empty transcripts through the transcription endpoint. The scoped
+  ID then passed WebM, WAV, Ogg, MP4, and MPEG synthetic fixtures, covering every
+  format emitted by the browser recorder selection logic. In the Stack and Queue
+  checkpoint, voice mode records one complete browser clip, shows separate
+  recording and transcribing states, and calls `polyTranscribe` only after the
+  learner stops recording. It does not request a Realtime session or show an
+  interim transcript. Recording failure, transcription failure, and empty
+  transcripts all return the learner to keyboard input with Continue available.
+- **TTS: generic gateway path, no selected production model.** `polySpeak` binds
+  `AI_API_KEY`, resolves the configured provider with `feature: "tts"` metadata,
+  and returns the provider-reported MIME type. Four authorized TTS IDs were each
+  tested with the current and minimal speech request. All eight requests returned
+  HTTP 400 without audio bytes, so no candidate is marked verified and
+  `AI_TTS_MODEL` deliberately has no fallback default. Failures return null audio
+  and preserve the text path.
+- **Live voice: isolated future-access relay, unavailable and not deployed.**
+  The authenticated `polyRealtimeSession` callable signs a
+  short-lived HS256 ticket containing only expiration, nonce, selected model,
+  and browser origin. The relay rejects replay within its running process;
+  strict rejection across Cloud Run restarts still requires a shared atomic
+  replay store. The browser sends 24 kHz mono PCM16 to the Cloud Run WebSocket
+  relay, which alone holds `AI_API_KEY`. This generic session and transport code
+  remains covered for future use, but the current lesson does not construct the
+  client, request a ticket, open a socket, or capture PCM audio. Gateway opening
+  handshakes and browser message sizes are bounded, gateway transport requires
+  HTTPS, and the ticket secret must contain at least 32 bytes.
 
-`AI_API_KEY`, `OPENAI_TTS_API_KEY`, and `OPENAI_REALTIME_API_KEY` are deliberately
-separate secrets. Provider mode, base URL, and model IDs are non-secret
-configuration. The opt-in evaluator uses a strict request cap as its binding
-local safety mechanism. Monetary cost is informational when company-side
+  The relay currently implements TrueFoundry's generic
+  `/api/llm/v1/realtime?model={catalogModelId}` route. TrueFoundry separately
+  documents a provider proxy whose base is
+  `wss://{gatewayHost}/live/{providerAccountName}` and whose OpenAI SDK request
+  resolves to `/live/{providerAccountName}/realtime?model={rawModelId}`. The
+  latter uses an actual provider-account display name and a raw upstream
+  Realtime model, not a virtual-model catalog prefix.
+
+  The 2026-07-20 follow-up found 217 authorized catalog IDs and 157 readable
+  provider integrations. Authoritative integration metadata contained one
+  `audio_transcription` integration, two `text_to_speech` integrations, and no
+  `realtime` integration. The readable provider accounts were virtual-model
+  groups plus AWS Bedrock; none was an OpenAI, Gemini, Vertex, Azure OpenAI, or
+  Azure AI Foundry account supported by `/live`. The historical
+  `openai-group/gpt-4o-transcribe` candidate was both absent and the wrong model
+  role for TrueFoundry's current OpenAI Live example, which uses a separate
+  outer Realtime model.
+
+  Six bounded, no-audio WebSocket probes returned HTTP 404 for all three
+  generic model cases and HTTP 400 for all three provider-account cases. No
+  WebSocket or session opened. This corrects the earlier interpretation: the
+  original 404 did not prove that TrueFoundry lacks Realtime support, but the
+  authorized metadata does prove that this account currently lacks a usable
+  Realtime integration and Live provider account. The generic URL construction
+  still matches published documentation, so no speculative relay change was
+  made. No Realtime candidate is present in the voice capability registry,
+  `AI_REALTIME_MODEL` has no source fallback, and the relay must remain disabled
+  until an authorized route, account, outer model, transcription model, and
+  current session schema pass a bounded validation.
+
+`AI_API_KEY` is bound to the normal model callables and Cloud Run relay.
+`RELAY_TICKET_SECRET` is shared only by the Firebase ticket issuer and relay.
+Provider mode, relay URL, exact origin and model allowlists, and model IDs are
+non-secret configuration. The opt-in evaluator uses a strict request cap as its
+binding local safety mechanism. Monetary cost is informational when company-side
 TrueFoundry data is available and is not enforced by this repository. No
 production deployment or Firebase secret mutation occurred during the local
-capability evaluation.
+capability evaluation. See the
+[2026-07-20 voice gateway evaluation](plans/2026-07-20-voice-gateway-evaluation.md)
+for bounded request counts, redacted endpoint evidence, and deployment blockers.
 
 ## Tech stack
 

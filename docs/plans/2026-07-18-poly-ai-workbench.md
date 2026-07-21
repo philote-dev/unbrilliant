@@ -2,6 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Voice-path supersession, 2026-07-20:** The direct OpenAI TTS and Realtime
+> instructions below are historical. Current source uses the gateway-backed TTS
+> callable and server-side Realtime relay, with no selected TTS or Realtime
+> model. Follow
+> [`2026-07-20-voice-gateway-evaluation.md`](2026-07-20-voice-gateway-evaluation.md)
+> for current evidence and blockers.
+
 **Goal:** Replace separate Poly AI and Model Playground gallery entries with one local workbench that independently exercises hint, typed teach-back, and live voice teach-back using a persistent per-role text-model arrangement.
 
 **Architecture:** Keep production Poly callables unchanged. Add one emulator-only, allowlisted text-role callable that wraps the existing pure hint, score, and probe functions and records usage. Refactor the tracked `PolyLab` screen into a thin workbench shell composed from scenario data, a persistent role-model strip, a hint panel, and two `PolyCheckpoint` panels that inject the selected local score and probe functions.
@@ -354,9 +361,9 @@ export type RoleModels = {
 }
 
 export const DEFAULT_ROLE_MODELS: RoleModels = {
-  hint: "openai-group/gpt-5.4-nano",
-  score: "openai-group/gpt-5.4-nano",
-  probe: "openai-group/gpt-5.4-nano",
+  hint: "aws-bedrock/qwen.qwen3-32b-v1-0",
+  score: "openai-group/gpt-5.4-mini",
+  probe: "openai-group/gpt-5.4-mini",
 }
 
 export interface PolyScenario {

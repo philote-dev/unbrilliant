@@ -57,16 +57,22 @@ describe("model smoke checks", () => {
 
   it("accepts playable-looking TTS bytes without logging them", async () => {
     const speaker = {
-      speak: vi.fn().mockResolvedValue(Buffer.from([0x49, 0x44, 0x33])),
+      speak: vi.fn().mockResolvedValue({
+        audio: Buffer.from([0x49, 0x44, 0x33]),
+        mime: "audio/mpeg",
+      }),
     }
     await expect(
       runTtsSmoke(speaker, "candidate", "alloy"),
-    ).resolves.toMatchObject({ ok: true, audioBytes: 3 })
+    ).resolves.toMatchObject({ ok: true, audioBytes: 3, mime: "audio/mpeg" })
   })
 
   it("rejects empty TTS bytes", async () => {
     const speaker = {
-      speak: vi.fn().mockResolvedValue(Buffer.alloc(0)),
+      speak: vi.fn().mockResolvedValue({
+        audio: Buffer.alloc(0),
+        mime: "audio/mpeg",
+      }),
     }
     await expect(
       runTtsSmoke(speaker, "candidate", "alloy"),
@@ -87,7 +93,10 @@ function cliDependencies(
       transcribe: vi.fn().mockResolvedValue("sensitive transcript"),
     }),
     createSpeaker: vi.fn().mockReturnValue({
-      speak: vi.fn().mockResolvedValue(Buffer.from([0x49, 0x44, 0x33])),
+      speak: vi.fn().mockResolvedValue({
+        audio: Buffer.from([0x49, 0x44, 0x33]),
+        mime: "audio/mpeg",
+      }),
     }),
     createRunId: () => "run-123",
     writeOutput: vi.fn(),
@@ -289,12 +298,13 @@ describe("smoke CLI", () => {
     )
     const output = outputFrom(deps)
     expect(Object.keys(output).sort()).toEqual(
-      ["audioBytes", "durationMs", "model", "status"].sort(),
+      ["audioBytes", "durationMs", "mime", "model", "status"].sort(),
     )
     expect(output).toMatchObject({
       status: "ok",
       model: "candidate",
       audioBytes: 3,
+      mime: "audio/mpeg",
     })
     expect(JSON.stringify(output)).not.toContain("SUQz")
   })

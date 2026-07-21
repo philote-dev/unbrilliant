@@ -22,6 +22,7 @@ export type SmokeResult =
       bytes?: number
       textLength?: number
       audioBytes?: number
+      mime?: string | null
     }
   | {
       ok: false
@@ -79,17 +80,18 @@ export async function runTtsSmoke(
   voice: string,
 ): Promise<SmokeResult> {
   const started = performance.now()
-  const audio = await speaker.speak({
+  const speech = await speaker.speak({
     text: "Poly is ready to help.",
     model,
     voice,
     instructions: "Speak warmly and clearly.",
   })
-  return audio.byteLength > 0
+  return speech.audio.byteLength > 0
     ? {
         ok: true,
         durationMs: performance.now() - started,
-        audioBytes: audio.byteLength,
+        audioBytes: speech.audio.byteLength,
+        mime: speech.mime,
       }
     : {
         ok: false,
@@ -155,6 +157,7 @@ function writeSuccess(
     ...(result.bytes === undefined ? {} : { bytes: result.bytes }),
     ...(result.textLength === undefined ? {} : { textLength: result.textLength }),
     ...(result.audioBytes === undefined ? {} : { audioBytes: result.audioBytes }),
+    ...(result.mime === undefined ? {} : { mime: result.mime }),
   }))
   return 0
 }

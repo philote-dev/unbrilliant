@@ -13,6 +13,8 @@ import {
   type ProbeResponse,
 } from "@/lib/ai/polyClient"
 import { useNavigation } from "@/lib/navigation"
+import { ExchangeInspector } from "./polyLab/ExchangeInspector"
+import { VoiceLab } from "./polyLab/VoiceLab"
 
 type ScenarioId = "stacks" | "queues"
 type RoleModels = { hint: string; score: string; probe: string }
@@ -45,7 +47,9 @@ const SCENARIOS: readonly Scenario[] = [
   },
 ]
 
-const DEFAULT_MODEL = "openai-group/gpt-5.4-nano"
+const DEFAULT_HINT_MODEL = "aws-bedrock/qwen.qwen3-32b-v1-0"
+const DEFAULT_SCORE_MODEL = "openai-group/gpt-5.4-mini"
+const DEFAULT_PROBE_MODEL = "openai-group/gpt-5.4-mini"
 
 function formatUsd(value: number | null): string {
   if (value === null) return "Unavailable"
@@ -333,9 +337,9 @@ export function PolyLab() {
   const [catalog, setCatalog] = useState<PolyWorkbenchModel[]>([])
   const [scenarioId, setScenarioId] = useState<ScenarioId>("stacks")
   const [models, setModels] = useState<RoleModels>({
-    hint: DEFAULT_MODEL,
-    score: DEFAULT_MODEL,
-    probe: DEFAULT_MODEL,
+    hint: DEFAULT_HINT_MODEL,
+    score: DEFAULT_SCORE_MODEL,
+    probe: DEFAULT_PROBE_MODEL,
   })
   const [results, setResults] = useState<PolyWorkbenchResult[]>([])
   const [setupError, setSetupError] = useState<string | null>(null)
@@ -413,10 +417,14 @@ export function PolyLab() {
           <RoleSelect label="Probe model" value={models.probe} catalog={catalog} onChange={(model) => changeModel("probe", model)} />
         </div>
         <p className="mt-4 text-xs text-muted-foreground">
-          Voice prompt and live transcription use current direct OpenAI infrastructure. Only text roles are model experiments here.
+          Text-role selections remain independent from the verified voice candidates below.
         </p>
         {setupError && <p className="mt-3 rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger-foreground">{setupError}</p>}
       </section>
+
+      <VoiceLab />
+
+      <ExchangeInspector results={results} />
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="grid gap-6 lg:grid-cols-2">

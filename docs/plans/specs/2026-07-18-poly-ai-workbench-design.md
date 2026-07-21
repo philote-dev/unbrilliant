@@ -1,7 +1,7 @@
 # Poly AI Workbench Design
 
 **Date:** 2026-07-18  
-**Status:** Approved design, pending written-spec review  
+**Status:** Implemented locally; live microphone transcript pending device-permission review
 **Scope:** Local Dev Gallery only
 
 ## Purpose
@@ -97,24 +97,28 @@ The keyboard panel mounts the real `PolyCheckpoint` in keyboard mode and
 injects emulator-only score and probe functions configured with the selected
 Score and Probe models.
 
-Clear core explanations pass locally without spending a text-model request.
-For ambiguous answers, Poly may ask one focused follow-up. It always lets the
-learner continue after that follow-up or an unavailable service.
+Every explanation uses the selected scorer. Stacks and Queues pass only after
+the cumulative answers demonstrate both the order rule and the access
+mechanism. Poly may ask one authored-focus follow-up for the missing dimension,
+then always lets the learner continue after that follow-up or an unavailable
+service.
 
 ### Teach-back: Voice
 
 The voice panel mounts the same `PolyCheckpoint` with `voice={true}` and the
 same selected Score and Probe model functions.
 
-The prompt is spoken by the existing direct OpenAI TTS path. The learner's
-voice is transcribed by the existing direct OpenAI Realtime path. The resulting
+The prompt uses the gateway-backed TTS callable when an endpoint-verified model
+is configured. Live input requests a short-lived relay ticket and streams
+browser PCM16 through the server-side TrueFoundry WebSocket relay. The resulting
 transcript follows the same pass-first and one-follow-up behavior as keyboard
-input. If TTS, microphone permission, or Realtime transcription fails, the
-component moves to its existing keyboard fallback.
+input. If TTS, microphone permission, or live transcription fails, the component
+moves through batch STT before keyboard input.
 
-TTS and Realtime model settings are displayed as fixed infrastructure, not
-experiments. Their current gateway candidates did not establish endpoint
-compatibility.
+The local Voice Lab displays only endpoint-verified candidates from the
+server-side registry intersected with the authorized catalog. No TTS or Realtime
+candidate currently passes that gate. Batch STT exposes the two verified Whisper
+aliases.
 
 ## Local Backend
 
@@ -186,3 +190,18 @@ inspect:
 3. Voice falls back to keyboard when unavailable.
 4. Hint output does not disclose the solution.
 5. Cost labels distinguish estimates from billed cost.
+
+## Verification Record
+
+- The local gallery loads the server-provided model catalog and applies distinct
+  Hint, Score, and Probe model choices.
+- A live Qwen hint completed through the emulator with usage and an estimated
+  cost shown in the session ledger.
+- The final 16-case Stack and Queue calibration retained Qwen for hints and
+  GPT-5.4 mini for scoring and probes. Mini matched all 16 labeled decisions.
+- Keyboard teach-back and the voice start control render independently.
+- In the automated browser, denied microphone access surfaced the existing
+  keyboard fallback. A real microphone transcript still needs an owner review
+  on a permitted device.
+- TTS has no selected model. Realtime uses the server-side relay design with no
+  selected model. Neither path was deployed.

@@ -89,11 +89,28 @@ describe("runWorkbenchRole", () => {
     expect(result.usage).toEqual({ inputTokens: 80, outputTokens: 20, totalTokens: 100 })
     expect(result.requestCount).toBe(1)
     expect(result.estimatedCostUsd).toBeCloseTo(0.0000316, 10)
+    expect(result.diagnostics).toEqual({
+      attempts: [
+        {
+          request: expect.objectContaining({
+            model: "aws-bedrock/qwen.qwen3-32b-v1-0",
+            system: expect.stringContaining("one short tutoring hint"),
+            user: expect.stringContaining("Learner built"),
+          }),
+          rawResponse: "Which card can you actually reach next?",
+        },
+      ],
+      decomposition: null,
+    })
+    const trace = JSON.stringify(result.diagnostics)
+    expect(trace).not.toContain("Authorization")
+    expect(trace).not.toContain("x-tfy")
+    expect(trace).not.toContain("gateway-key-do-not-record")
   })
 
   it("normalizes score output from the selected score model", async () => {
     const completer = measuredCompleter(
-      '{"scores":[{"id":"P1","verdict":"covered"},{"id":"P2","verdict":"covered"},{"id":"P3","verdict":"covered"}],"weakest":null}',
+      '{"scores":[{"id":"P1","verdict":"covered"},{"id":"P2","verdict":"covered"}],"weakest":null}',
     )
 
     const result = await runWorkbenchRole(
@@ -112,10 +129,61 @@ describe("runWorkbenchRole", () => {
       scores: [
         { id: "P1", verdict: "covered" },
         { id: "P2", verdict: "covered" },
-        { id: "P3", verdict: "covered" },
       ],
       weakest: null,
     })
     expect(result.durationMs).toBe(25)
+    expect(result.diagnostics).toMatchObject({
+      attempts: [
+        {
+          request: expect.objectContaining({
+            model: "openai-group/gpt-5.4-nano",
+            system: expect.stringContaining("Score each proposition independently"),
+            user: expect.stringContaining("Learner explanation:"),
+            temperature: 0,
+          }),
+          rawResponse: expect.stringContaining('"P2","verdict":"covered"'),
+        },
+      ],
+      decomposition: {
+        conceptId: "stacks",
+        selectedProbeId: null,
+        propositions: [
+          { id: "P1", verdict: "covered", probeFocus: expect.any(String) },
+          { id: "P2", verdict: "covered", probeFocus: expect.any(String) },
+        ],
+      },
+    })
+  })
+
+  it("retains every local model candidate when hint safety retries", async () => {
+    const completer: MeasuredCompleter = {
+      complete: vi
+        .fn()
+        .mockResolvedValueOnce({
+          content: "It is LIFO.",
+          usage: { inputTokens: 80, outputTokens: 4, totalTokens: 84 },
+        })
+        .mockResolvedValueOnce({
+          content: "Which card can you actually reach next?",
+          usage: { inputTokens: 80, outputTokens: 8, totalTokens: 88 },
+        }),
+    }
+
+    const result = await runWorkbenchRole(
+      parseWorkbenchRequest({
+        role: "hint",
+        model: "aws-bedrock/qwen.qwen3-32b-v1-0",
+        scenarioId: "stacks",
+        input: {},
+      }),
+      deps(completer),
+    )
+
+    expect(result.diagnostics.attempts).toHaveLength(2)
+    expect(result.diagnostics.attempts.map((attempt) => attempt.rawResponse)).toEqual([
+      "It is LIFO.",
+      "Which card can you actually reach next?",
+    ])
   })
 })

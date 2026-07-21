@@ -16,7 +16,7 @@ const SCORE_FIXTURE: EvalFixture = {
     conceptId: "stacks",
     explanation: "learner-explanation-do-not-record",
   },
-  expected: { P1: "covered", P2: "missing", P3: "missing" },
+  expected: { P1: "covered", P2: "missing" },
 }
 
 const HINT_FIXTURE: EvalFixture = {
@@ -44,7 +44,7 @@ function dependencies(
       .mockReturnValueOnce(140),
     createCompleter: vi.fn().mockReturnValue({
       complete: vi.fn().mockResolvedValue(
-        '{"scores":[{"id":"P1","verdict":"covered"},{"id":"P2","verdict":"missing"},{"id":"P3","verdict":"missing"}],"weakest":"P2"}',
+        '{"scores":[{"id":"P1","verdict":"covered"},{"id":"P2","verdict":"missing"}],"weakest":"P2"}',
       ),
     }),
     ensureDirectory: vi.fn().mockResolvedValue(undefined),
@@ -186,7 +186,7 @@ describe("runEvaluation", () => {
       return {
         complete: vi.fn().mockImplementation(async () => {
           events.push("complete")
-          return '{"scores":[{"id":"P1","verdict":"covered"},{"id":"P2","verdict":"missing"},{"id":"P3","verdict":"missing"}],"weakest":"P2"}'
+          return '{"scores":[{"id":"P1","verdict":"covered"},{"id":"P2","verdict":"missing"}],"weakest":"P2"}'
         }),
       }
     })

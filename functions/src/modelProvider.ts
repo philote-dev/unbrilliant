@@ -5,6 +5,7 @@ export interface CompletionRequest {
   system: string
   user: string
   model: string
+  temperature?: number
 }
 
 export interface Completer {
@@ -33,8 +34,13 @@ export interface SpeechRequest {
   instructions?: string
 }
 
+export interface SpeechResult {
+  audio: Buffer
+  mime: string | null
+}
+
 export interface Speaker {
-  speak(req: SpeechRequest): Promise<Buffer>
+  speak(req: SpeechRequest): Promise<SpeechResult>
 }
 
 export interface TranscriptionRequest {
@@ -45,15 +51,6 @@ export interface TranscriptionRequest {
 
 export interface Transcriber {
   transcribe(req: TranscriptionRequest): Promise<string>
-}
-
-export interface RealtimeTokenResult {
-  value: string
-  expiresAt: number
-}
-
-export interface RealtimeTokenMinter {
-  mint(model: string): Promise<RealtimeTokenResult>
 }
 
 type ClientOptions = ConstructorParameters<typeof OpenAI>[0]
@@ -81,13 +78,14 @@ function createSdkClient(settings: ProviderSettings): OpenAI {
 
 export function modelCompleter(client: OpenAI): Completer {
   return {
-    async complete({ system, user, model }) {
+    async complete({ system, user, model, temperature }) {
       const response = await client.chat.completions.create({
         model,
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },
         ],
+        ...(temperature === undefined ? {} : { temperature }),
       })
       return response.choices[0]?.message?.content ?? ""
     },
@@ -96,13 +94,14 @@ export function modelCompleter(client: OpenAI): Completer {
 
 export function modelMeasuredCompleter(client: OpenAI): MeasuredCompleter {
   return {
-    async complete({ system, user, model }) {
+    async complete({ system, user, model, temperature }) {
       const response = await client.chat.completions.create({
         model,
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },
         ],
+        ...(temperature === undefined ? {} : { temperature }),
       })
       return {
         content: response.choices[0]?.message?.content ?? "",
@@ -134,7 +133,10 @@ export function modelSpeaker(client: OpenAI): Speaker {
         response_format: "mp3",
         ...(instructions ? { instructions } : {}),
       })
-      return Buffer.from(await response.arrayBuffer())
+      return {
+        audio: Buffer.from(await response.arrayBuffer()),
+        mime: response.headers.get("content-type"),
+      }
     },
   }
 }

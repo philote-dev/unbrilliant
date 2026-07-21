@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
-import { render, screen, waitFor, act } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { PolyCheckpoint } from "./PolyCheckpoint"
 
@@ -10,27 +10,15 @@ function deps(over: Partial<Parameters<typeof PolyCheckpoint>[0]> = {}) {
     uid: null,
     onDone: vi.fn(),
     scoreExplanation: vi.fn().mockResolvedValue({
-      scores: [{ id: "P1", verdict: "covered" }],
+      scores: [
+        { id: "P1", verdict: "covered" },
+        { id: "P2", verdict: "covered" },
+      ],
       weakest: null,
     }),
     requestProbe: vi.fn().mockResolvedValue({ question: "probe?" }),
     saveExplanation: vi.fn().mockResolvedValue(undefined),
     ...over,
-  }
-}
-
-type Update = { finalText: string; interimText: string }
-
-function makeFakeTranscriber() {
-  let onUpdate: (u: Update) => void = () => {}
-  const transcriber = { start: vi.fn().mockResolvedValue(undefined), stop: vi.fn() }
-  return {
-    transcriber,
-    create: (opts: { onUpdate: (u: Update) => void }) => {
-      onUpdate = opts.onUpdate
-      return transcriber
-    },
-    emit: (finalText: string, interimText = "") => onUpdate({ finalText, interimText }),
   }
 }
 
@@ -48,7 +36,7 @@ describe("PolyCheckpoint (keyboard mode)", () => {
     expect(props.onDone).toHaveBeenCalledTimes(1)
   })
 
-  it("passes an obvious core explanation without sending it to the model", async () => {
+  it("scores an obvious core explanation before accepting it", async () => {
     const props = deps()
     render(<PolyCheckpoint {...props} />)
     await userEvent.type(
@@ -60,8 +48,68 @@ describe("PolyCheckpoint (keyboard mode)", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /continue/i })).toBeInTheDocument(),
     )
-    expect(props.scoreExplanation).not.toHaveBeenCalled()
+    expect(props.scoreExplanation).toHaveBeenCalledWith({
+      conceptId: "stacks",
+      explanation: "The newest card is on top, so it is the first card you can take off.",
+    })
     expect(props.requestProbe).not.toHaveBeenCalled()
+  })
+
+  it("probes the missing access mechanism for an order-only explanation", async () => {
+    const props = deps({
+      scoreExplanation: vi.fn().mockResolvedValue({
+        scores: [
+          { id: "P1", verdict: "covered" },
+          { id: "P2", verdict: "missing" },
+        ],
+        weakest: "P2",
+      }),
+    })
+    render(<PolyCheckpoint {...props} />)
+    await userEvent.type(
+      screen.getByRole("textbox", { name: /your explanation/i }),
+      "A stack is first in, last out.",
+    )
+    await userEvent.click(screen.getByRole("button", { name: /submit/i }))
+
+    await waitFor(() => expect(screen.getByText("probe?")).toBeInTheDocument())
+    expect(props.requestProbe).toHaveBeenCalledWith({
+      conceptId: "stacks",
+      propositionId: "P2",
+      explanation: "A stack is first in, last out.",
+    })
+  })
+
+  it("combines complementary answers instead of counting one fact twice", async () => {
+    const scoreExplanation = vi
+      .fn()
+      .mockResolvedValueOnce({
+        scores: [
+          { id: "P1", verdict: "missing" },
+          { id: "P2", verdict: "covered" },
+        ],
+        weakest: "P1",
+      })
+      .mockResolvedValueOnce({
+        scores: [
+          { id: "P1", verdict: "covered" },
+          { id: "P2", verdict: "missing" },
+        ],
+        weakest: "P2",
+      })
+    const props = deps({ scoreExplanation })
+    render(<PolyCheckpoint {...props} />)
+
+    await userEvent.type(screen.getByRole("textbox"), "I add and remove only at the top.")
+    await userEvent.click(screen.getByRole("button", { name: /submit/i }))
+    await waitFor(() => expect(screen.getByText("probe?")).toBeInTheDocument())
+    await userEvent.type(screen.getByRole("textbox"), "The newest item leaves first.")
+    await userEvent.click(screen.getByRole("button", { name: /submit/i }))
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /continue/i })).toBeInTheDocument(),
+    )
+    expect(props.requestProbe).toHaveBeenCalledTimes(1)
   })
 
   it("probes the weakest gap, then continues after the cap", async () => {
@@ -129,11 +177,16 @@ describe("PolyCheckpoint (keyboard mode)", () => {
 })
 
 describe("PolyCheckpoint (voice mode)", () => {
-  it("speaks the question, then opens the mic", async () => {
+  it("speaks the question, then starts one batch recording", async () => {
     const speakText = vi.fn().mockResolvedValue(undefined)
-    const fake = makeFakeTranscriber()
+    const recorder = {
+      start: vi.fn().mockResolvedValue(undefined),
+      stop: vi.fn().mockResolvedValue(""),
+      cancel: vi.fn(),
+    }
+    const createBatchRecorder = vi.fn(() => recorder)
     render(
-      <PolyCheckpoint {...deps({ voice: true, speakText, createTranscriber: fake.create })} />,
+      <PolyCheckpoint {...deps({ voice: true, speakText, createBatchRecorder })} />,
     )
     await waitFor(() =>
       expect(speakText).toHaveBeenCalledWith(
@@ -141,7 +194,9 @@ describe("PolyCheckpoint (voice mode)", () => {
         expect.any(AbortSignal),
       ),
     )
-    await waitFor(() => expect(fake.transcriber.start).toHaveBeenCalled())
+    await waitFor(() => expect(recorder.start).toHaveBeenCalledTimes(1))
+    expect(createBatchRecorder).toHaveBeenCalledTimes(1)
+    expect(screen.getByText("Recording...")).toBeInTheDocument()
   })
 
   it("cancels Poly's in-flight speech when the checkpoint unmounts", async () => {
@@ -154,10 +209,9 @@ describe("PolyCheckpoint (voice mode)", () => {
       // Never resolves: simulates a fetch/playback still in flight at unmount.
       return new Promise<void>(() => {})
     })
-    const fake = makeFakeTranscriber()
     const { unmount } = render(
       <PolyCheckpoint
-        {...deps({ voice: true, speakText, createTranscriber: fake.create })}
+        {...deps({ voice: true, speakText })}
       />,
     )
     await waitFor(() => expect(speakText).toHaveBeenCalled())
@@ -166,56 +220,135 @@ describe("PolyCheckpoint (voice mode)", () => {
     expect(captured?.aborted).toBe(true)
   })
 
-  it("renders the live transcript and accepts an obvious answer on Done", async () => {
-    const fake = makeFakeTranscriber()
+  it("shows no interim text, transcribes on stop, then scores the batch transcript", async () => {
+    let resolveTranscript!: (value: string) => void
+    const recorder = {
+      start: vi.fn().mockResolvedValue(undefined),
+      stop: vi.fn(
+        () => new Promise<string>((resolve) => {
+          resolveTranscript = resolve
+        }),
+      ),
+      cancel: vi.fn(),
+    }
     const props = deps({
       voice: true,
       speakText: vi.fn().mockResolvedValue(undefined),
-      createTranscriber: fake.create,
+      createBatchRecorder: () => recorder,
     })
     render(<PolyCheckpoint {...props} />)
-    await waitFor(() => expect(fake.transcriber.start).toHaveBeenCalled())
-    await act(async () => {
-      fake.emit("last in first out", "only the top")
-    })
-    expect(screen.getByText(/last in first out/)).toBeInTheDocument()
+    await waitFor(() => expect(recorder.start).toHaveBeenCalledTimes(1))
+    expect(screen.queryByText(/last in first out/i)).not.toBeInTheDocument()
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /finish recording/i }),
+    )
+    expect(recorder.stop).toHaveBeenCalledTimes(1)
+    expect(screen.getByText("Transcribing your recording...")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /transcribing/i })).toBeDisabled()
+    expect(props.scoreExplanation).not.toHaveBeenCalled()
+
+    resolveTranscript("last in first out only the top")
+    await waitFor(() =>
+      expect(screen.getByText("last in first out only the top")).toBeInTheDocument(),
+    )
     await userEvent.click(screen.getByRole("button", { name: /^done$/i }))
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /continue/i })).toBeInTheDocument(),
     )
+    expect(props.scoreExplanation).toHaveBeenCalledWith({
+      conceptId: "stacks",
+      explanation: "last in first out only the top",
+    })
+  })
+
+  it("falls back to keyboard input and Continue when recording fails", async () => {
+    const recorder = {
+      start: vi.fn().mockRejectedValue(new Error("recorder unavailable")),
+      stop: vi.fn().mockResolvedValue(""),
+      cancel: vi.fn(),
+    }
+    const props = deps({
+      voice: true,
+      speakText: vi.fn().mockResolvedValue(undefined),
+      createBatchRecorder: () => recorder,
+    })
+    render(<PolyCheckpoint {...props} />)
+
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: /your explanation/i })).toBeInTheDocument(),
+    )
+    expect(screen.getByRole("button", { name: /continue without voice/i })).toBeInTheDocument()
     expect(props.scoreExplanation).not.toHaveBeenCalled()
   })
 
-  it("falls back to the keyboard sheet when the connection fails", async () => {
-    const create = () => ({
-      start: vi.fn().mockRejectedValue(new Error("no mic")),
-      stop: vi.fn(),
+  it("falls back to keyboard input and Continue when transcription rejects", async () => {
+    const recorder = {
+      start: vi.fn().mockResolvedValue(undefined),
+      stop: vi.fn().mockRejectedValue(new Error("transcription unavailable")),
+      cancel: vi.fn(),
+    }
+    const props = deps({
+      voice: true,
+      speakText: vi.fn().mockResolvedValue(undefined),
+      createBatchRecorder: () => recorder,
     })
-    render(
-      <PolyCheckpoint
-        {...deps({
-          voice: true,
-          speakText: vi.fn().mockResolvedValue(undefined),
-          createTranscriber: create,
-        })}
-      />,
+    render(<PolyCheckpoint {...props} />)
+
+    await waitFor(() => expect(recorder.start).toHaveBeenCalledTimes(1))
+    await userEvent.click(
+      screen.getByRole("button", { name: /finish recording/i }),
     )
     await waitFor(() =>
       expect(screen.getByRole("textbox", { name: /your explanation/i })).toBeInTheDocument(),
     )
+    expect(
+      screen.getByRole("button", { name: /continue without voice/i }),
+    ).toBeInTheDocument()
+    await userEvent.click(
+      screen.getByRole("button", { name: /continue without voice/i }),
+    )
+    expect(props.onDone).toHaveBeenCalledTimes(1)
+    expect(props.scoreExplanation).not.toHaveBeenCalled()
   })
 
-  it("switches to the keyboard via the grabber and submits typed text", async () => {
-    const fake = makeFakeTranscriber()
+  it("never submits an empty batch transcript", async () => {
+    const recorder = {
+      start: vi.fn().mockResolvedValue(undefined),
+      stop: vi.fn().mockResolvedValue("   "),
+      cancel: vi.fn(),
+    }
     const props = deps({
       voice: true,
       speakText: vi.fn().mockResolvedValue(undefined),
-      createTranscriber: fake.create,
+      createBatchRecorder: () => recorder,
+    })
+    render(
+      <PolyCheckpoint {...props} />,
+    )
+    await waitFor(() => expect(recorder.start).toHaveBeenCalledTimes(1))
+    await userEvent.click(screen.getByRole("button", { name: /finish recording/i }))
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: /your explanation/i })).toBeInTheDocument(),
+    )
+    expect(props.scoreExplanation).not.toHaveBeenCalled()
+  })
+
+  it("switches to the keyboard via the grabber and submits typed text", async () => {
+    const recorder = {
+      start: vi.fn().mockResolvedValue(undefined),
+      stop: vi.fn().mockResolvedValue(""),
+      cancel: vi.fn(),
+    }
+    const props = deps({
+      voice: true,
+      speakText: vi.fn().mockResolvedValue(undefined),
+      createBatchRecorder: () => recorder,
     })
     render(<PolyCheckpoint {...props} />)
-    await waitFor(() => expect(fake.transcriber.start).toHaveBeenCalled())
+    await waitFor(() => expect(recorder.start).toHaveBeenCalled())
     await userEvent.click(screen.getByRole("button", { name: /type instead/i }))
-    expect(fake.transcriber.stop).toHaveBeenCalled()
+    expect(recorder.cancel).toHaveBeenCalled()
     const box = await screen.findByRole("textbox", { name: /your explanation/i })
     await userEvent.type(box, "typed answer")
     await userEvent.click(screen.getByRole("button", { name: /^submit$/i }))

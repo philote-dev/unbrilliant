@@ -28,6 +28,9 @@ describe("probeQuestion", () => {
     const res = await probeQuestion(c, "m", base)
     expect(res.question).toBe("What happens to the card you set down most recently?")
     expect(c.complete).toHaveBeenCalledTimes(1)
+    const call = (c.complete as ReturnType<typeof vi.fn>).mock.calls[0][0]
+    expect(call.user).toContain("Ask whether the newest or oldest item leaves first")
+    expect(call.user).toContain("Do not ask which physical part is accessible")
   })
 
   it("regenerates once when the probe leaks the withheld proposition token", async () => {
@@ -54,6 +57,29 @@ describe("probeQuestion", () => {
     await probeQuestion(c, "m", { conceptId: "stacks", propositionId: "P1", explanation: "y".repeat(20000) })
     const call = (c.complete as ReturnType<typeof vi.fn>).mock.calls[0][0]
     expect(call.user.length).toBeLessThan(6000)
+  })
+
+  it("targets the missing dimension without re-asking what the learner already said", async () => {
+    const c = completer("What part of the structure can you reach?")
+
+    await probeQuestion(c, "m", {
+      conceptId: "stacks",
+      propositionId: "P2",
+      explanation: "A stack is first in, last out.",
+    })
+
+    const call = (c.complete as ReturnType<typeof vi.fn>).mock.calls[0][0]
+    expect(call.system).toContain("Do not claim an incorrect answer is correct")
+    expect(call.user).toContain("Ask which physical part")
+    expect(call.user).toContain("Do not ask which item leaves first")
+  })
+
+  it("normalizes forbidden dash punctuation in learner-facing questions", async () => {
+    const c = completer("Good start \u2014 what can you reach?")
+
+    const result = await probeQuestion(c, "m", base)
+
+    expect(result.question).toBe("Good start, what can you reach?")
   })
 })
 

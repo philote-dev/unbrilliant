@@ -1,25 +1,34 @@
 # Model Provider Gateway Migration Design
 
 **Date:** 2026-07-16
-**Status:** Evidence collected; owner quality review pending
+**Status:** Text and batch STT selected in source; TTS, Realtime, and deployment
+blocked by endpoint evidence
 **Current target:** TrueFoundry AI Gateway
 **Architectural constraint:** Keep provider selection reversible
 
 ## Summary
 
-Willow's optional Poly source routes text generation and batch transcription
-through a provider-neutral seam configured for the TrueFoundry AI Gateway. Text
-uses the unchanged `openai-group/gpt-5.4-nano` baseline. Batch STT is configured
-for `openai-group/whisper-1` and has passed a supported WAV smoke.
+Willow's optional Poly source routes text generation, batch transcription, and
+the TTS callable through a provider-neutral seam configured for the TrueFoundry
+AI Gateway.
+Health uses `openai-group/gpt-5.4-nano`, hints use
+`aws-bedrock/qwen.qwen3-32b-v1-0`, and teach-back scoring and probes use
+`openai-group/gpt-5.4-mini`. Batch STT is configured for
+`openai-group/whisper-1` and has passed WebM, WAV, Ogg, MP4, and MPEG endpoint
+checks.
 
-TTS and Realtime remain separate direct OpenAI exceptions with dedicated secrets.
-Feature code depends on the `Completer`, `Speaker`, `Transcriber`, and
-`RealtimeTokenMinter` capability interfaces rather than concrete providers.
+TTS uses the generic gateway seam without a selected production model. Realtime
+uses a provider-neutral Firebase session issuer and server-side Cloud Run
+WebSocket relay, so no provider master credential reaches the browser. Feature
+code depends on the `Completer`, `Speaker`, `Transcriber`, and
+`RealtimeSessionIssuer` capability interfaces rather than concrete providers.
+No Realtime model is selected.
 
-Seven text candidates have automated measurements. Qwen is the only automated
-numerical passer, but no model is selected because owner quality review and
-approval remain pending. Historical billed cost is unavailable and informational,
-not a repository-enforced selection gate.
+Seven text candidates have the original bounded measurements. A later
+teach-back calibration added explicit correct, incomplete, contradictory, and
+wrong Stack and Queue explanations. Mini cleared all 16 targeted cases, while
+Qwen retained the strongest bounded hint evidence. Historical billed cost is
+unavailable and informational, not a repository-enforced selection gate.
 
 ## Goals
 
@@ -42,7 +51,8 @@ not a repository-enforced selection gate.
   consume only the existing gateway model catalog.
 - Changing Poly prompts, rubrics, lesson behavior, browser callable contracts, or
   deterministic lesson logic as part of the provider migration.
-- Moving live Realtime transcription before gateway parity is demonstrated.
+- Deploying live Realtime transcription before an authorized candidate passes
+  the gateway handshake and audio event gate.
 - Rewriting historical planning documents to pretend they were provider-neutral.
 
 ## Current integration inventory
@@ -58,34 +68,44 @@ The following Firebase callable functions use the configured gateway through
 - `polyScore`
 - `polyProbe`
 
-The default source assignment is
-`AI_TEXT_MODEL=openai-group/gpt-5.4-nano`. Optional role-specific configuration
-falls back to that baseline. The former `openai.ts` and `openaiConfig.ts` source
-names no longer exist.
+The calibrated gateway defaults are:
+
+- health: `openai-group/gpt-5.4-nano`
+- hint: `aws-bedrock/qwen.qwen3-32b-v1-0`
+- score: `openai-group/gpt-5.4-mini`
+- probe: `openai-group/gpt-5.4-mini`
+
+`AI_TEXT_MODEL` can still override every role. Optional
+`AI_HINT_MODEL`, `AI_SCORE_MODEL`, and `AI_PROBE_MODEL` values override one
+role. A direct OpenAI provider falls back to its directly available Nano model
+unless explicitly configured. The former `openai.ts` and `openaiConfig.ts`
+source names no longer exist.
 
 ### Text-to-speech
 
-`polySpeak` remains direct and uses `gpt-4o-mini-tts`, voice `alloy`, the
-dedicated `OPENAI_TTS_API_KEY`, and OpenAI's
-`audio.speech.create` endpoint. It requests mp3 output and may send a
-provider-specific `instructions` field.
+`polySpeak` binds `AI_API_KEY` and uses `resolveProviderSettings` with TTS
+metadata. Its generic `Speaker` contract returns audio bytes and the
+provider-reported MIME type. `AI_TTS_MODEL` has no fallback default because the
+catalog has no currently verified gateway candidate.
 
 ### Batch speech-to-text
 
 `polyTranscribe` uses `AI_API_KEY`, the configured gateway provider, and
 `AI_STT_MODEL=openai-group/whisper-1` through
-`audio.transcriptions.create`. The source path is configured, but a
-supported WAV smoke has passed. No production deployment occurred.
+`audio.transcriptions.create`. Both scoped and unscoped Whisper IDs passed the
+endpoint with WebM. The selected scoped ID also passed WAV, Ogg, MP4, and MPEG.
+No production deployment occurred.
 
 ### Live speech-to-text
 
-`polyRealtimeToken` uses the direct OpenAI
-`/v1/realtime/client_secrets` endpoint with `gpt-4o-transcribe`. The browser then
-posts WebRTC SDP directly to `/v1/realtime/calls` with the short-lived token and
-consumes OpenAI-specific transcription events.
-
-This is the only browser-to-provider path. The dedicated
-`OPENAI_REALTIME_API_KEY` remains in Firebase Functions.
+`polyRealtimeSession` issues an authenticated browser a short-lived,
+origin-bound relay ticket. The browser opens the configured Cloud Run WebSocket,
+the relay validates the ticket and allowlists, and only the relay opens the
+TrueFoundry Realtime connection with `AI_API_KEY`. Audio capture waits for the
+gateway session acknowledgement. Replay is rejected within one relay process;
+strict rejection across restarts requires a shared atomic store. No Realtime
+model has passed the live gate, so the source default is null and session
+issuance fails closed.
 
 ### Existing capability boundaries
 
@@ -94,7 +114,7 @@ The code already defines four useful interfaces:
 - `Completer`
 - `Speaker`
 - `Transcriber`
-- `RealtimeTokenMinter`
+- `RealtimeSessionIssuer`
 
 These interfaces are the migration boundary. The migration will preserve their
 intent instead of introducing a class hierarchy or general plugin system.
@@ -107,22 +127,19 @@ All credential values are intentionally redacted.
   the environment names needed by OpenAI-shaped, Anthropic-shaped, and generic
   gateway clients. It also contains the gateway base URLs. This file is outside
   the repository and Dropbox.
-- The repository root `.env` contains a direct OpenAI private key and public
-  Firebase web configuration.
-- `functions/.secret.local` contains the same direct OpenAI private key as the
-  root `.env`.
-- Current source declares `AI_API_KEY`, `OPENAI_TTS_API_KEY`, and
-  `OPENAI_REALTIME_API_KEY` as separate Firebase secrets. Their deployed values
-  were not retrieved during this audit.
+- Local ignored environment files may still contain historical direct-provider
+  credentials. Their values were not printed or changed during this audit.
+- Current source declares `AI_API_KEY` and `RELAY_TICKET_SECRET` as separate
+  server-side secrets. Their deployed values were not retrieved during this
+  audit.
 - The Firebase web API key is public application configuration. It is not a model
   provider secret and is outside this migration.
 - A current tracked-tree and git-history prefix scan found no committed private
   OpenAI, TrueFoundry, or Anthropic key literals.
 
-The direct OpenAI key must be rotated after supported paths cut over. Root `.env`
-must return to public browser configuration only. The temporary Realtime path
-must use a dedicated direct OpenAI secret rather than reusing the retired general
-key.
+Any obsolete deployed direct-provider key must be rotated and retired only
+after its owning environment and rollback needs are confirmed. Local ignored
+files must not be treated as proof of deployed state.
 
 ## Live TrueFoundry catalog
 
@@ -138,12 +155,22 @@ The authenticated `/models` endpoint returned 220 model IDs on 2026-07-16:
 - 5 under `xai-group`
 - 60 unscoped model IDs
 
+The 2026-07-20 Task 7 preflight queried the authenticated catalog again and
+received 740 authorized IDs. Both Whisper aliases and all four tested TTS aliases
+were present. No Realtime-capable ID was identified, and the historical
+configured Realtime candidate was absent.
+
+The 2026-07-20 Realtime follow-up queried the current account again. The
+gateway catalog then returned 217 IDs, while the authorized control-plane
+response returned 157 model integrations. Unlike the gateway catalog, the
+control-plane response included authoritative `model_types`. It contained one
+`audio_transcription` integration, two `text_to_speech` integrations, and no
+`realtime` integration. Its readable accounts were virtual-model groups plus
+AWS Bedrock, with no OpenAI, Gemini, Vertex, Azure OpenAI, or Azure AI Foundry
+provider account available for TrueFoundry's documented `/live` route.
+
 Catalog presence proves discoverability, not compatibility with every endpoint.
 Each selected model must pass a capability-specific smoke test before assignment.
-
-The Task 7 preflight queried the authenticated catalog again before paid calls.
-All approved text, STT, and TTS candidate IDs were present. No listed candidate
-was skipped for catalog unavailability.
 
 ## Measured capability status
 
@@ -153,32 +180,38 @@ performed as part of Task 7.
 - **Text gateway path: smoke-tested.** A live baseline request through
   `openai-group/gpt-5.4-nano` succeeded with a non-empty response in 894 ms.
   Seven catalog-present candidates then completed the bounded evaluation. Qwen
-  was the only candidate to clear every automated numerical gate, but no model is
-  selected because owner quality review remains pending. The configured
-  `AI_TEXT_MODEL` baseline remains
-  `openai-group/gpt-5.4-nano`, with no role override.
-- **Batch STT gateway path: smoke-tested, not deployed.** The original command
-  failed locally with `ENOENT` because `npm --prefix functions` changed the
-  working directory while the argument still began with
-  `functions/.eval-results/`. It did not reach the gateway. A protected
-  corrected-path AIFF-C diagnostic reached the transcription endpoint and
-  returned redacted HTTP 400, code `400`, type `invalid_request_error`, because
-  AIFF is unsupported. This did not establish failure for browser-supported
-  formats. A 16-bit mono 16 kHz WAV conversion then passed through
-  `openai-group/whisper-1` in 1859 ms with transcript length 77. STT is
-  smoke-tested but not selected or deployed.
-- **TTS: retained as direct exception.** Both catalog-present Gemini TTS
-  candidates failed the current OpenAI-shaped speech endpoint request with the
-  redacted class `BadRequestError`. Neither produced evidence for non-empty
-  output, actual audio format, accepted voice controls, accepted instructions,
-  or playback. Poly retains direct OpenAI `gpt-4o-mini-tts` with its dedicated
-  secret.
-- **Realtime: retained as direct exception.** The browser WebRTC flow continues
-  to use direct OpenAI `gpt-4o-transcribe` with a dedicated short-lived-token
-  secret. This task did not evaluate or change Realtime.
+  was the only candidate to clear every original cross-feature numerical gate.
+  The final 16-case teach-back calibration found Mini at 16/16 after requiring
+  explicit independent evidence and applying deterministic contradiction
+  guards. Earlier 12-case runs found Nano at 10/12 and Qwen at 9/12. Source
+  defaults therefore assign Qwen to hints and Mini to scoring and probes.
+  Deployment remains a separate owner-controlled step.
+- **Batch STT gateway path: format-verified, not deployed.** Both authorized
+  Whisper IDs returned non-empty transcripts from WebM. The selected scoped ID
+  then returned non-empty transcripts for WebM, WAV, Ogg, MP4, and MPEG
+  synthetic fixtures. It is selected in source but not deployed.
+- **TTS: generic gateway path with no selected candidate.** Four authorized
+  scoped and unscoped Gemini TTS IDs were each tested with the current and
+  minimal speech body. All eight endpoint requests returned HTTP 400 with the
+  redacted class `BadRequestError`. None produced evidence for
+  non-empty output, actual audio format, accepted voice controls, accepted
+  instructions, or playback. `polySpeak` uses the generic secret and refuses to
+  synthesize until an explicitly configured model clears those gates.
+- **Realtime: relay implemented, account capability unavailable, no selected
+  candidate.** The original historical candidate was absent and returned HTTP
+  404 on the generic route. The follow-up established that this candidate also
+  used a transcription model where current TrueFoundry OpenAI Live
+  documentation requires a separate outer Realtime model. Six no-audio probes
+  returned HTTP 404 for the generic route and HTTP 400 for the
+  provider-account route. More decisively, current authorized metadata exposed
+  no `realtime` integration and no supported Live provider-account type. The
+  source default is null and the feature fails soft through batch STT to
+  keyboard input.
 
-The aggregate evaluation evidence and run IDs are recorded in
+The aggregate text evidence and run IDs are recorded in
 [`2026-07-16-model-provider-evaluation.md`](../2026-07-16-model-provider-evaluation.md).
+The bounded voice evidence and deployment blockers are recorded in
+[`2026-07-20-voice-gateway-evaluation.md`](../2026-07-20-voice-gateway-evaluation.md).
 
 ## Provider-neutral design
 
@@ -206,11 +239,13 @@ The provider seam configures the existing SDK with:
 - a configured model ID for the requested role
 - optional gateway request metadata
 
-TrueFoundry and direct OpenAI support the current OpenAI-shaped text surface.
-Audio capability is endpoint- and format-specific: TTS remains direct, while
-gateway STT passed a supported WAV smoke. A later provider with a different wire
-format requires a contained translation inside `modelProvider.ts` for the
-capability it implements. Poly callables and browser code remain unchanged.
+The current TrueFoundry target supports the OpenAI-shaped text and batch STT
+surfaces used here. Audio capability is endpoint- and format-specific. TTS
+remains disabled without a verified model, while gateway STT passed the browser
+format matrix. Realtime protocol translation is contained inside the relay. A
+later provider with a different wire format requires a contained translation
+inside the provider seam for the capability it implements. Poly callables and
+browser code remain unchanged.
 
 ### Configuration
 
@@ -226,9 +261,11 @@ The current source configuration is:
 - `AI_TTS_MODEL`
 - `AI_STT_MODEL`
 - `AI_TTS_VOICE`
-- temporary `OPENAI_TTS_API_KEY` as a Firebase secret
-- temporary `OPENAI_REALTIME_API_KEY` as a Firebase secret
-- temporary `OPENAI_REALTIME_MODEL`
+- optional `AI_REALTIME_MODEL`
+- `REALTIME_RELAY_URL`
+- `RELAY_TICKET_SECRET` as a Firebase and Cloud Run secret
+- relay `RELAY_ALLOWED_ORIGINS` and `RELAY_ALLOWED_MODELS`
+- relay `AI_BASE_URL` and `AI_API_KEY`
 
 `AI_TEXT_MODEL` supplies the initial baseline. Feature-specific text settings fall
 back to it. Overrides are added only for roles where evaluation demonstrates a
@@ -250,23 +287,26 @@ Browser feature
   -> configured baseline model
 ```
 
-Direct TTS and Realtime exceptions:
+Current TTS gateway path and Realtime relay path:
 
 ```text
-Browser -> polySpeak -> dedicated direct TTS secret -> OpenAI speech endpoint
-Browser microphone -> polyRealtimeToken -> dedicated direct Realtime secret
-  -> short-lived browser token -> direct OpenAI WebRTC session
+Browser -> polySpeak -> AI_API_KEY -> configured provider speech endpoint
+Browser microphone -> polyRealtimeSession -> signed origin-bound relay ticket
+  -> Cloud Run relay with AI_API_KEY -> TrueFoundry Realtime WebSocket
 ```
 
-The seven browser callable names and response shapes do not change.
+The browser keeps a seven-callable boundary. `polyRealtimeSession` replaces the
+former direct-provider token callable; the other callable names and response
+shapes remain stable.
 
 ## Measured feature-to-model states
 
-These are measured or configured states, not model selections.
+These are measured source selections and explicit disabled states. They do not
+prove deployment.
 
-Qwen was the only candidate to clear all automated numerical gates. Nano remains
-the unchanged source baseline. Neither is selected because owner quality review
-is pending. Historical billed cost remains unavailable.
+Qwen retains the strongest bounded hint evidence. Mini passed the final 16-case
+Stack and Queue calibration and remains selected for scoring and probes. Nano
+remains the health default. Historical billed cost remains unavailable.
 
 ### Health check
 
@@ -345,21 +385,19 @@ model is not reliable enough.
   - latency for Poly's short utterances
 
 The catalog listing alone does not prove that these models accept the current
-`audio.speech` call. If no gateway candidate passes, TTS remains temporarily
-direct through the neutral `Speaker` seam. The migration will not add a broad
-translation layer until a concrete provider protocol requires it.
+`audio.speech` call. Task 7 tested the scoped and unscoped aliases of both listed
+models with current and minimal request bodies. All eight requests returned HTTP
+400 before audio was returned, so format and browser playback could not be
+tested. Voice and `instructions` acceptance also remain unestablished.
 
-Task 7 decision: retain the direct exception. Both candidates failed endpoint
-compatibility before audio was returned, so format and browser playback could not
-be tested. Voice and `instructions` acceptance also remain unestablished. No
-gateway TTS model or protocol adapter is selected.
-
-Temporary-exception owner: repository owner. Removal is gated by the TTS
-compatibility and quality checks above.
+No direct provider fallback remains in source. No gateway TTS model or protocol
+adapter is selected, `AI_TTS_MODEL` has no fallback, and the feature fails soft
+to text. The repository owner must approve a future candidate only after all TTS
+compatibility and quality checks above pass.
 
 ### Live Realtime transcription
 
-- Temporary model: direct OpenAI `gpt-4o-transcribe`
+- Current source default: none
 - Gateway exit criteria:
   - equivalent short-lived browser authorization
   - no gateway master credential in the browser
@@ -367,10 +405,22 @@ compatibility and quality checks above.
   - acceptable connection reliability and latency
   - demonstrated browser WebRTC or approved server-relay path
 
-Temporary-exception owner: repository owner. Removal is gated by every Realtime
-exit criterion above.
+Current status: the server-side relay and short-lived ticket path are
+implemented, locally tested, and not deployed. Current authorized
+provider-integration metadata contains no `realtime` model type and exposes no
+OpenAI, Gemini, Vertex, Azure OpenAI, or Azure AI Foundry provider account for
+the documented Live route. The historical configured candidate was absent and
+used a transcription model in the outer Realtime model position. Follow-up
+probes returned HTTP 404 on the generic route and HTTP 400 on the
+provider-account route before any WebSocket opened. No Realtime candidate
+remains in the capability registry, and `AI_REALTIME_MODEL` has no fallback.
+The relay and session code stay isolated for future verified access.
 
-Current status: retained as direct exception. Task 7 did not change this path.
+The selected Stack and Queue lesson path does not attempt a Realtime connection.
+It records a complete browser clip, calls gateway-backed `polyTranscribe` after
+the learner stops, and displays only the returned final transcript. Recording
+or transcription failure falls back to keyboard input and Continue without
+submitting empty text.
 
 ## Experimental evaluation harness
 
@@ -460,12 +510,14 @@ baseline on this rule.
 
 ### Phase 1: Credential separation
 
-- Source now declares the generic gateway secret used by text and batch STT.
-- Source now declares dedicated direct TTS and Realtime secrets.
+- Source now declares the generic gateway secret used by text, batch STT, TTS,
+  and the server-side Realtime relay.
+- Source declares a separate relay ticket signing secret shared only by the
+  Firebase issuer and relay.
 - Keep `~/.config/truefoundry/gateway.env` as the local source of truth for the
   gateway credential.
-- Local legacy OpenAI key cleanup and deployed secret verification remain
-  incomplete.
+- Local legacy direct-provider key cleanup and deployed secret verification
+  remain incomplete.
 - Update ignored emulator secret handling without committing a credential.
 - Confirm secret bindings per callable.
 
@@ -481,13 +533,11 @@ baseline on this rule.
 ### Phase 3: Gateway compatibility smoke
 
 - Text completion was smoke-tested successfully with the initial baseline.
-- The original STT smoke failed locally with `ENOENT` before network dispatch.
-  A corrected-path AIFF-C diagnostic reached the gateway and received redacted
-  HTTP 400 because AIFF is unsupported. A 16-bit mono 16 kHz WAV then passed
-  through `openai-group/whisper-1` in 1859 ms with transcript length 77. Batch
-  STT is smoke-tested; deployment remains pending.
-- Both listed TTS candidates were probed and failed the current endpoint request.
-  TTS remains a direct exception.
+- Both authorized Whisper aliases returned non-empty WebM transcripts. The
+  selected scoped ID then passed WebM, WAV, Ogg, MP4, and MPEG.
+- Four authorized TTS aliases were probed with current and minimal request
+  bodies. All eight requests returned HTTP 400 without audio, so TTS remains
+  disabled without a selected model.
 - Verify request metadata, strict compatibility, timeouts, and safe error logs.
 
 ### Phase 4: Feature evaluation
@@ -497,31 +547,35 @@ baseline on this rule.
   request caps. The monetary review threshold was informational.
 - Request count remains the binding local safety mechanism. Monetary cost is
   informational when company-side data is available.
-- Aggregate evidence is reviewed. Protected owner output review remains pending.
-- No candidate is selected until those reviews occur.
+- Aggregate evidence is reviewed. Source assignments are recorded for health,
+  hints, scoring, probes, and batch STT.
 
 ### Phase 5: Supported-path cutover
 
-- Cut over health, hints, scoring, and probes.
-- Cut over batch STT after its acceptance gate.
-- Cut over TTS only after its separate compatibility and quality gates.
-- Use PolyLab for final human verification.
-- Deploy a canary and compare errors and latency before broad use.
+- Health, hints, scoring, probes, TTS, and batch STT use the neutral gateway
+  seam in source.
+- TTS stays disabled until its separate compatibility and quality gates pass.
+- PolyLab exposes development-only voice and exchange diagnostics.
+- No canary was deployed because relay target placeholders remain and no
+  authorized Realtime candidate passed.
 
 ### Phase 6: Realtime evaluation
 
-- Investigate the gateway's current Realtime WebSocket support against Willow's
-  browser flow.
-- Test authorization and streaming semantics in isolation.
-- Migrate only if every Realtime exit criterion passes.
-- Otherwise retain the documented direct exception.
+- The short-lived ticket issuer, Cloud Run relay, and browser fallback ladder are
+  implemented and locally tested.
+- The original generic-route test returned HTTP 404 with an absent candidate in
+  the wrong model role. A six-probe follow-up compared both documented route
+  families without audio; no WebSocket opened.
+- Authorized provider-integration metadata contains zero `realtime` models and
+  no provider account of a type supported by the documented Live route.
+- Keep the source default null and do not deploy until every Realtime exit
+  criterion passes.
 
 ### Phase 7: Cleanup
 
-- Rotate and retire the old duplicated direct OpenAI key.
-- Remove obsolete OpenAI-specific general configuration.
-- Retain a dedicated direct secret only while a documented direct capability
-  still exists.
+- Rotate and retire obsolete deployed direct-provider keys only after their
+  owning environments are confirmed.
+- Obsolete OpenAI-specific voice source configuration has been removed.
 - Update current architecture and operator documentation.
 - Mark temporary exceptions with owners and removal criteria.
 
@@ -547,8 +601,8 @@ baseline on this rule.
 
 - Configuration defaults and feature-specific overrides
 - Provider and base URL selection
-- Secret separation between gateway and Realtime
-- Existing `Completer`, `Speaker`, `Transcriber`, and `RealtimeTokenMinter`
+- Secret separation between the gateway credential and relay ticket signer
+- Existing `Completer`, `Speaker`, `Transcriber`, and `RealtimeSessionIssuer`
   contracts
 - Gateway request headers and metadata
 - TTS response and mime handling
@@ -556,9 +610,10 @@ baseline on this rule.
 
 ### Existing regression suites
 
-The current health, hint, score, probe, speech, transcription, Realtime token,
-client callable, voice, and checkpoint tests remain the regression base. Pure
-rubric, verifier, diagnose, and teach-back merge logic should not change.
+The current health, hint, score, probe, speech, transcription, Realtime session,
+relay protocol, client callable, voice, and checkpoint tests remain the
+regression base. Pure rubric, verifier, diagnose, and teach-back merge logic
+remain independently covered.
 
 ### Live tests
 
@@ -587,9 +642,9 @@ For a provider with a different protocol, rollback selects or restores the
 provider-specific implementation inside the seam. The capability contracts and
 callable interfaces remain stable.
 
-The old general OpenAI key will not be retained indefinitely as a rollback
-mechanism. A rollback that needs direct OpenAI must use an intentionally issued
-server-side credential.
+An old direct-provider key is not a rollback mechanism. A rollback that needs a
+direct provider must use an intentionally issued server-side credential after an
+owner approves that operational change.
 
 ## Documentation protocol
 
@@ -601,7 +656,7 @@ Documentation updates are part of each migration gate, not final cleanup.
 - A committed evaluation report records candidate results and the selected
   feature-to-model assignments without secrets or learner data.
 - `docs/architecture.md` is updated when a capability is deployed through the
-  gateway and whenever a temporary direct path changes.
+  gateway and whenever a disabled or exceptional path changes.
 - Local setup documentation is updated when credential names or emulator startup
   steps change.
 - PolyLab guidance is updated when model diagnostics or live verification steps
@@ -609,7 +664,7 @@ Documentation updates are part of each migration gate, not final cleanup.
 - Historical plans remain historical. Add a short supersession note only where
   old credential instructions would otherwise cause unsafe or incorrect setup.
 - Every documentation update must state whether a capability is proposed,
-  smoke-tested, selected, deployed, or retained as a direct exception.
+  smoke-tested, selected, deployed, or safely disabled.
 
 ## Risks and mitigations
 
@@ -625,13 +680,14 @@ existing giveaway verifier. Keep deterministic lesson behavior non-gating.
 
 ### TTS APIs vary more than text APIs
 
-Mitigation: preserve the `Speaker` seam, test protocol details first, and retain a
-temporary direct path if no gateway model fits.
+Mitigation: preserve the `Speaker` seam, test protocol details first, and leave
+the capability disabled when no gateway model fits.
 
 ### Realtime browser security may not map to the gateway
 
-Mitigation: keep a separate direct secret and require equivalent short-lived
-authorization before migration.
+Mitigation: keep provider credentials in the server-side relay, issue
+short-lived origin-bound tickets, enforce origin and model allowlists, and leave
+the source default null until a live candidate passes.
 
 ### Fail-soft behavior can hide migration failures
 
@@ -652,8 +708,10 @@ schemas without a concrete provider requirement.
 
 ## Acceptance criteria
 
-Current completion status: live evidence collection is complete. Owner quality
-review remains pending, so no text model is selected.
+Current completion status: bounded local evidence is complete for the tested
+catalog, text rubric, TTS, batch STT, and historical Realtime candidate. Text
+roles and batch STT are selected in source. TTS and Realtime remain unselected,
+and no deployment occurred.
 
 The migration is complete only when:
 
@@ -661,14 +719,15 @@ The migration is complete only when:
 - Text features pass their quality, safety, and latency gates through the gateway.
 - Batch STT passes its compatibility and transcript-quality gates through the
   gateway.
-- TTS is either verified through the gateway or documented as a direct temporary
-  exception with concrete exit criteria.
-- Realtime is either verified through the gateway or documented as a direct
-  temporary exception with concrete exit criteria.
+- TTS is verified through the gateway or safely disabled with concrete exit
+  criteria.
+- Realtime is verified through the gateway relay or safely disabled with
+  concrete exit criteria.
 - Feature code and browser callable interfaces remain provider-neutral.
 - Direct provider rollback is localized to configuration and the provider seam.
 - No private model key exists in root `.env` or tracked files.
-- Obsolete direct keys are rotated and retired.
+- Obsolete deployed direct keys are rotated and retired after their owning
+  environment is confirmed.
 - Current architecture, setup, model assignment, and evaluation documentation
   match the deployed system.
 

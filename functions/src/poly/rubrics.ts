@@ -13,16 +13,15 @@ const stacksRubric: Rubric = {
         "last in, first out",
         "last one in",
       ],
+      probeFocus:
+        "Ask whether the newest or oldest item leaves first. Do not ask which physical part is accessible.",
     },
     {
       id: "P2",
       text: "Only the top item is accessible",
       answerTokens: ["top"],
-    },
-    {
-      id: "P3",
-      text: "The last-in-first-out order happens simply because the top is the only item you can reach",
-      answerTokens: ["consequence", "follows from", "because you can only", "comes from the rule"],
+      probeFocus:
+        "Ask which physical part of the stack is reachable. Do not ask which item leaves first or repeat the removal order.",
     },
   ],
 }
@@ -40,16 +39,15 @@ const queuesRubric: Rubric = {
         "first in, first out",
         "first one in",
       ],
+      probeFocus:
+        "Ask whether the earliest or latest arrival leaves first. Do not ask where items join or leave.",
     },
     {
       id: "P2",
       text: "You add at one end and remove from the other end",
       answerTokens: ["one end", "other end", "front", "back", "rear"],
-    },
-    {
-      id: "P3",
-      text: "Items come out in the same order they went in",
-      answerTokens: ["preserved", "stays in order", "kept in order", "same order"],
+      probeFocus:
+        "Ask where a new item joins and where the next item leaves. Do not ask which arrival leaves first.",
     },
   ],
 }
@@ -61,6 +59,8 @@ const arraysRubric: Rubric = {
       id: "P1",
       text: "A full fixed-size block has no spare room for another item",
       answerTokens: ["no spare room", "no room", "no free slot", "no space", "already full"],
+      probeFocus:
+        "Ask what problem appears when another item is added to a full block. Do not suggest a growth strategy.",
     },
     {
       id: "P2",
@@ -75,6 +75,8 @@ const arraysRubric: Rubric = {
         "over and over",
         "again and again",
       ],
+      probeFocus:
+        "Ask what work repeats after making room for only one more item. Do not suggest how much to grow.",
     },
     {
       id: "P3",
@@ -87,6 +89,8 @@ const arraysRubric: Rubric = {
         "bigger block",
         "rare",
       ],
+      probeFocus:
+        "Ask how leaving substantial spare capacity changes future copying. Do not state a growth factor.",
     },
   ],
 }

@@ -7,31 +7,27 @@ import { cn } from "@/lib/utils"
 import {
   scoreExplanation as defaultScore,
   requestProbe as defaultProbe,
-  realtimeToken as defaultRealtimeToken,
   type PropScore,
   type ScoreRequest,
   type ScoreResponse,
   type ProbeRequest,
   type ProbeResponse,
 } from "@/lib/ai/polyClient"
-import { speakText as defaultSpeakText } from "@/lib/ai/voice"
 import {
-  createRealtimeTranscriber,
-  type RealtimeTranscriber,
-} from "@/lib/ai/realtimeTranscriber"
+  createRecorder,
+  speakText as defaultSpeakText,
+  type VoiceRecorder,
+} from "@/lib/ai/voice"
 import {
   saveExplanation as defaultSave,
   type ExplanationRecord,
 } from "@/features/poly/explanationStore"
 import {
-  hasClearCoreExplanation,
   isTeachbackPass,
   mergeScores,
   pickWeakest,
 } from "@/features/poly/teachbackScore"
 import { db } from "@/lib/firebase"
-
-type TranscriptUpdate = { finalText: string; interimText: string }
 
 export interface PolyCheckpointProps {
   conceptId: string
@@ -44,15 +40,12 @@ export interface PolyCheckpointProps {
   saveExplanation?: (uid: string, rec: ExplanationRecord) => Promise<void>
   voice?: boolean
   speakText?: (text: string, signal?: AbortSignal) => Promise<void>
-  createTranscriber?: (opts: {
-    onUpdate: (t: TranscriptUpdate) => void
-    onError?: (e: unknown) => void
-  }) => RealtimeTranscriber
+  createBatchRecorder?: () => VoiceRecorder
 }
 
 type Phase = "answering" | "scoring" | "done"
 type Mode = "voice" | "keyboard"
-type VoicePhase = "speaking" | "listening"
+type VoicePhase = "speaking" | "starting" | "recording" | "transcribing" | "ready"
 
 function dotClass(verdict: PropScore["verdict"]): string {
   if (verdict === "covered") return "bg-emerald-500"
@@ -62,11 +55,11 @@ function dotClass(verdict: PropScore["verdict"]): string {
 
 /** Poly's avatar: a soft lilac orb that breathes while listening and glows while speaking. */
 function PolyOrb({ phase, reduce }: { phase: VoicePhase; reduce: boolean | null }) {
-  const listening = phase === "listening"
-  const Icon = listening ? Mic : Sparkles
+  const recording = phase === "recording"
+  const Icon = phase === "speaking" ? Sparkles : Mic
   return (
     <div className="relative flex size-28 items-center justify-center" aria-hidden>
-      {listening && !reduce && (
+      {recording && !reduce && (
         <>
           <motion.span
             className="absolute size-24 rounded-full bg-lilac-soft"
@@ -82,8 +75,8 @@ function PolyOrb({ phase, reduce }: { phase: VoicePhase; reduce: boolean | null 
       )}
       <motion.span
         className="relative flex size-16 items-center justify-center rounded-full bg-lilac-soft text-lilac-strong"
-        animate={reduce ? { scale: 1 } : { scale: listening ? [1, 1.06, 1] : [1, 1.03, 1] }}
-        transition={{ duration: listening ? 2.4 : 1.6, repeat: Infinity, ease: "easeInOut" }}
+        animate={reduce ? { scale: 1 } : { scale: recording ? [1, 1.06, 1] : [1, 1.03, 1] }}
+        transition={{ duration: recording ? 2.4 : 1.6, repeat: Infinity, ease: "easeInOut" }}
       >
         <Icon className="size-6" />
       </motion.span>
@@ -102,8 +95,7 @@ export function PolyCheckpoint({
   saveExplanation = (u, rec) => defaultSave(db, u, rec),
   voice = false,
   speakText = defaultSpeakText,
-  createTranscriber = (opts) =>
-    createRealtimeTranscriber({ ...opts, getToken: defaultRealtimeToken }),
+  createBatchRecorder = () => createRecorder(),
 }: PolyCheckpointProps) {
   const reduce = useReducedMotion()
 
@@ -112,47 +104,40 @@ export function PolyCheckpoint({
   const [voicePhase, setVoicePhase] = useState<VoicePhase>("speaking")
   const [question, setQuestion] = useState(`In your own words, explain ${conceptName}.`)
   const [finalText, setFinalText] = useState("")
-  const [interimText, setInterimText] = useState("")
   const [typed, setTyped] = useState("")
   const [scores, setScores] = useState<PropScore[]>([])
   const [exchanges, setExchanges] = useState(0)
   const [succeeded, setSucceeded] = useState(false)
   const [voiceError, setVoiceError] = useState(false)
 
-  const transcriberRef = useRef<RealtimeTranscriber | null>(null)
+  const batchRecorderRef = useRef<VoiceRecorder | null>(null)
+  const voiceTurnRef = useRef(0)
   const submittingRef = useRef(false)
   // The merged best-verdict-per-proposition across all exchanges this session, so
   // a later narrow answer never drops earlier coverage (the "too strict" bug).
   const scoresRef = useRef<PropScore[]>([])
 
-  const voiceText = [finalText, interimText].filter(Boolean).join(" ").trim()
+  const voiceText = finalText.trim()
 
-  function stopListening() {
-    transcriberRef.current?.stop()
-    transcriberRef.current = null
+  function stopAllVoice() {
+    batchRecorderRef.current?.cancel()
+    batchRecorderRef.current = null
   }
 
-  // Release the realtime connection / mic on unmount.
-  useEffect(() => () => stopListening(), [])
+  // Release every microphone path on unmount.
+  useEffect(() => () => stopAllVoice(), [])
 
-  function startListening() {
-    const transcriber = createTranscriber({
-      onUpdate: (u) => {
-        setFinalText(u.finalText)
-        setInterimText(u.interimText)
-      },
-      onError: () => setVoiceError(true),
-    })
-    transcriberRef.current = transcriber
-    setVoicePhase("listening")
-    transcriber.start().catch(() => {
-      transcriberRef.current = null
-      setVoiceError(true)
-      setMode("keyboard")
-    })
+  function moveToKeyboardFallback() {
+    voiceTurnRef.current += 1
+    batchRecorderRef.current?.cancel()
+    batchRecorderRef.current = null
+    setVoiceError(true)
+    setMode("keyboard")
   }
 
-  // One voice turn: Poly speaks the question, then the mic opens. Re-runs when
+  // One voice turn: Poly speaks the question, then one browser recording starts.
+  // The completed recording goes through batch transcription only after stop.
+  // Re-runs when
   // the question, mode, or phase changes; the cleanup aborts an in-flight turn
   // (stopping any TTS that is still fetching or playing) and releases the mic. The
   // abort is what keeps Poly from talking on the next screen if this checkpoint
@@ -161,33 +146,80 @@ export function PolyCheckpoint({
   useEffect(() => {
     if (mode !== "voice" || phase !== "answering") return
     const turn = new AbortController()
+    const turnId = (voiceTurnRef.current += 1)
     setVoiceError(false)
+    setFinalText("")
     setVoicePhase("speaking")
     void (async () => {
       try {
         await speakText(question, turn.signal)
       } catch {
-        // ignore: autoplay/network; open the mic regardless
+        // Ignore autoplay/network failures and still offer recording.
       }
-      if (!turn.signal.aborted) startListening()
+      if (turn.signal.aborted || voiceTurnRef.current !== turnId) return
+
+      setVoicePhase("starting")
+      const recorder = createBatchRecorder()
+      batchRecorderRef.current = recorder
+      try {
+        await recorder.start()
+        if (turn.signal.aborted || voiceTurnRef.current !== turnId) {
+          recorder.cancel()
+          if (batchRecorderRef.current === recorder) {
+            batchRecorderRef.current = null
+          }
+          return
+        }
+        setVoicePhase("recording")
+      } catch {
+        recorder.cancel()
+        if (batchRecorderRef.current === recorder) {
+          batchRecorderRef.current = null
+        }
+        if (!turn.signal.aborted && voiceTurnRef.current === turnId) {
+          moveToKeyboardFallback()
+        }
+      }
     })()
     return () => {
       turn.abort()
-      stopListening()
+      if (voiceTurnRef.current === turnId) voiceTurnRef.current += 1
+      stopAllVoice()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [question, mode, phase])
 
   function switchToKeyboard() {
-    stopListening()
+    voiceTurnRef.current += 1
+    stopAllVoice()
     setMode("keyboard")
   }
 
   function switchToVoice() {
     setVoiceError(false)
     setFinalText("")
-    setInterimText("")
     setMode("voice")
+  }
+
+  async function finishBatchRecording() {
+    const recorder = batchRecorderRef.current
+    if (!recorder || voicePhase !== "recording") return
+    const turnId = voiceTurnRef.current
+    batchRecorderRef.current = null
+    setVoicePhase("transcribing")
+    try {
+      const transcript = (await recorder.stop()).trim()
+      if (voiceTurnRef.current !== turnId) return
+      if (!transcript) {
+        moveToKeyboardFallback()
+        return
+      }
+      setFinalText(transcript)
+      setVoicePhase("ready")
+    } catch {
+      recorder.cancel()
+      if (voiceTurnRef.current === turnId) moveToKeyboardFallback()
+    }
   }
 
   async function submit(text: string) {
@@ -197,22 +229,17 @@ export function PolyCheckpoint({
     // user submissions.
     if (!trimmed || phase !== "answering" || submittingRef.current) return
     submittingRef.current = true
-    stopListening()
+    stopAllVoice()
     setPhase("scoring")
     if (uid) void saveExplanation(uid, { conceptId, explanation: trimmed }).catch(() => {})
     try {
-      if (hasClearCoreExplanation(conceptId, trimmed)) {
-        setSucceeded(true)
-        setPhase("done")
-        return
-      }
       const res = await scoreExplanation({ conceptId, explanation: trimmed })
       const merged = mergeScores(scoresRef.current, res.scores)
       scoresRef.current = merged
       setScores(merged)
       const n = exchanges + 1
       setExchanges(n)
-      const pass = isTeachbackPass(merged)
+      const pass = isTeachbackPass(conceptId, merged)
       const weakest = pickWeakest(merged)
       if (pass || n >= maxExchanges || !weakest) {
         setSucceeded(pass)
@@ -229,7 +256,6 @@ export function PolyCheckpoint({
         return
       }
       setFinalText("")
-      setInterimText("")
       setTyped("")
       setQuestion(probe.question)
       setPhase("answering")
@@ -299,21 +325,21 @@ export function PolyCheckpoint({
               className="min-h-[3.5rem] max-w-md text-center text-lg leading-snug"
             >
               {voiceText ? (
-                <p>
-                  <span className="text-foreground">{finalText}</span>{" "}
-                  <span className="text-muted-foreground">{interimText}</span>
-                </p>
+                <p className="text-foreground">{finalText}</p>
               ) : (
                 <p className="text-muted-foreground">
-                  {voicePhase === "speaking" ? "Poly is speaking..." : "Listening..."}
+                  {voicePhase === "speaking"
+                    ? "Poly is speaking..."
+                    : voicePhase === "starting"
+                      ? "Starting microphone..."
+                      : voicePhase === "recording"
+                        ? "Recording..."
+                        : voicePhase === "transcribing"
+                          ? "Transcribing your recording..."
+                          : "No transcript captured."}
                 </p>
               )}
             </div>
-            {voiceError && (
-              <p role="status" className="text-xs text-muted-foreground">
-                Voice unavailable, type instead.
-              </p>
-            )}
           </div>
 
           <div className="mt-auto flex flex-col items-center gap-3 pb-1">
@@ -321,10 +347,27 @@ export function PolyCheckpoint({
               variant="tactile"
               size="lg"
               className="w-full"
-              disabled={!voiceText}
-              onClick={() => submit(voiceText)}
+              disabled={
+                voicePhase !== "recording" &&
+                (voicePhase !== "ready" || !voiceText)
+              }
+              onClick={() => {
+                if (voicePhase === "recording") {
+                  void finishBatchRecording()
+                } else if (voicePhase === "ready") {
+                  void submit(voiceText)
+                }
+              }}
             >
-              Done
+              {voicePhase === "recording"
+                ? "Finish recording"
+                : voicePhase === "transcribing"
+                  ? "Transcribing..."
+                  : voicePhase === "starting"
+                    ? "Starting..."
+                    : voicePhase === "speaking"
+                      ? "Speaking..."
+                      : "Done"}
             </Button>
             <motion.button
               type="button"
@@ -383,6 +426,16 @@ export function PolyCheckpoint({
                     Submit
                   </Button>
                 </div>
+                {voiceError && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="mt-2 w-full"
+                    onClick={onDone}
+                  >
+                    Continue without voice
+                  </Button>
+                )}
               </motion.div>
             )}
           </AnimatePresence>
