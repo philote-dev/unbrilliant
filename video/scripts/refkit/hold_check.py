@@ -35,16 +35,32 @@ is the correct denominator regardless of how bright or dark the two
 plates on either side of it are; it would keep working even if this
 composition's fills were changed to two similar low-contrast greys.
 
-`local_median()`'s window must stay narrower than the shortest genuine
-hold (5 frames here) so it can never itself straddle two real cuts and
-get contaminated by them; `--win` defaults to `vidkit.py cuts`'s own
-default of 15, which this script's own measurement (see the report)
-confirms still reproduces the exact expected schedule on this render,
-since cuts never make up anywhere near half of any local window at this
-composition's cut density. `--abs` and `--ratio` default to
-`vidkit.py cuts`'s own defaults (16.0 and 8.0) for the same reason: reuse
-the repo's already-validated cut thresholds rather than a fresh
+`local_median()`'s default half-window (`--win 15`, a 31-frame window)
+does span more than one hold in this composition (the shortest hold is 5
+frames): it is not narrower than a hold, and does not need to be. A
+median is only pulled off its floor once cuts make up more than half of
+the samples in its window, and at this composition's cut density (at
+most one cut roughly every 5 frames) a 31-frame window never contains
+more than about 6 cut samples, nowhere near a majority, so the local
+baseline stays at or near zero even though the window overlaps several
+holds. This was confirmed empirically (see the report) by sweeping `half`
+across `{1, 2, 3, 5, 15}` against the actual rendered diff signal: every
+value reproduced the exact expected `cut_frames` list, which is why
+`--win` keeps `vidkit.py cuts`'s own default of 15 rather than a
+composition-tuned number. `--abs` and `--ratio` default to `vidkit.py
+cuts`'s own defaults (16.0 and 8.0) for the same reason: reuse the
+repo's already-validated cut thresholds rather than a fresh
 composition-specific magic number.
+
+Limit worth stating plainly: `d[i] > a.abs_` is still an absolute floor
+sitting next to the ratio test, not a second ratio test, so a genuine cut
+whose MAD never exceeds 16.0 would still be missed regardless of how far
+above its local baseline it sits. That is acceptable here since 16.0 is
+`vidkit.py`'s own validated default rather than a number picked for this
+composition, and this composition's real cuts sit at MAD ~222, far above
+it, but the detector as a whole is not fully contrast-independent: it is
+the ratio half of the test that is contrast-independent, and the
+absolute floor half is not.
 
 Dedup: a boolean threshold crossing has no protection against a two-frame
 compression ramp registering as two adjacent crossings for one real cut.
@@ -78,14 +94,24 @@ import vidkit as vk  # noqa: E402
 def dedup_consecutive(cut_frames):
     """Collapse runs of immediately-consecutive frame indices (each one frame
     after the last) to the first frame of the run. Leaves any pair more than
-    one frame apart untouched, so it can never merge two genuine cuts."""
+    one frame apart untouched, so it can never merge two genuine cuts.
+
+    Tracks the previous *raw* frame seen, not the last one appended to the
+    output: comparing against the last appended value only collapses pairs,
+    since a third frame in a run is one more than the second (skipped, not
+    appended) rather than one more than the first (the value still sitting
+    at the end of the output list), so a run of three or more would leak
+    every other frame back into the result."""
     if not cut_frames:
         return []
     out = [cut_frames[0]]
+    prev = cut_frames[0]
     for f in cut_frames[1:]:
-        if f == out[-1] + 1:
+        if f == prev + 1:
+            prev = f
             continue
         out.append(f)
+        prev = f
     return out
 
 
