@@ -2,6 +2,7 @@ import { Composition } from "remotion";
 
 import { DRIFT_DIAL_TOTAL, DriftDial } from "./DriftDial";
 import { LAB_PING_TOTAL, LabPing } from "./LabPing";
+import { VELOCITY_SWAP_TOTAL, VelocitySwap } from "./VelocitySwap";
 
 /**
  * A private Remotion root for the techniques lab.
@@ -27,6 +28,14 @@ export const LabRoot: React.FC = () => (
       id="DriftDial"
       component={DriftDial}
       durationInFrames={DRIFT_DIAL_TOTAL}
+      fps={30}
+      width={1920}
+      height={1080}
+    />
+    <Composition
+      id="VelocitySwap"
+      component={VelocitySwap}
+      durationInFrames={VELOCITY_SWAP_TOTAL}
       fps={30}
       width={1920}
       height={1080}
