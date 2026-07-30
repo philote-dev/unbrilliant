@@ -8,9 +8,9 @@ import {
   OfflineRenderPlate,
 } from "./OfflineRenderPlate";
 import {
-  OFFLINE_RENDER_PLATE_CONTROL_TOTAL,
-  OfflineRenderPlateControl,
-} from "./OfflineRenderPlateControl";
+  OFFLINE_RENDER_PLATE_PARALLAX_TOTAL,
+  OfflineRenderPlateParallax,
+} from "./OfflineRenderPlateParallax";
 import { VELOCITY_SWAP_TOTAL, VelocitySwap } from "./VelocitySwap";
 
 /**
@@ -66,9 +66,9 @@ export const LabRoot: React.FC = () => (
       height={1080}
     />
     <Composition
-      id="OfflineRenderPlateControl"
-      component={OfflineRenderPlateControl}
-      durationInFrames={OFFLINE_RENDER_PLATE_CONTROL_TOTAL}
+      id="OfflineRenderPlateParallax"
+      component={OfflineRenderPlateParallax}
+      durationInFrames={OFFLINE_RENDER_PLATE_PARALLAX_TOTAL}
       fps={30}
       width={1920}
       height={1080}
