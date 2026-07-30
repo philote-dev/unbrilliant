@@ -40,7 +40,18 @@ fill it in after a shift).
 
 Usage:
 
-    python plate_fit.py <video> <t0> <t1> --box x,y,w,h [--scale-range lo,hi] [--shift-range N] [--fps 30]
+    python plate_fit.py <video> <t0> <t1> --box x,y,w,h [--scale-range lo,hi] [--shift-range N] [--fps FPS]
+
+Runtime: the default grid (0.005 scale step over a 0.15 range, 2px shift
+step over a 121-wide range on each axis) is about 30 * 61 * 61, roughly
+111600 transform evaluations per comparison. Measured on this project's
+own hardware against the two techniques-lab renders, one full invocation
+(raw_mad plus the grid search) takes about 6.5 minutes wall clock (390s
+user time at 98% cpu), versus well under 2 seconds for drift_fit.py,
+swap_check.py, or hold_check.py. That cost buys a single coarse pass over
+the whole grid rather than a coarse-to-fine search, which is deliberate: a
+coarse-to-fine refinement could converge on a different local optimum and
+move the fitted_mad numbers this lab's pass conditions already record.
 """
 import argparse
 import subprocess
@@ -133,14 +144,16 @@ def main():
                     help="lo,hi passed to np.arange with a fixed 0.005 step")
     p.add_argument("--shift-range", type=int, default=60,
                     help="search dx and dy each over range(-N, N+1, 2)")
-    p.add_argument("--fps", type=float, default=30.0)
+    p.add_argument("--fps", type=float, default=None,
+                    help="override the probed fps")
     a = p.parse_args()
 
     m = probe(a.video)
     w, h = m["w"], m["h"]
+    fps = a.fps if a.fps is not None else m["fps"]
 
-    frame0_idx = round(a.t0 * a.fps)
-    frame1_idx = round(a.t1 * a.fps)
+    frame0_idx = round(a.t0 * fps)
+    frame1_idx = round(a.t1 * fps)
 
     x, y, bw, bh = (int(v) for v in a.box.split(","))
     scale_lo, scale_hi = (float(v) for v in a.scale_range.split(","))

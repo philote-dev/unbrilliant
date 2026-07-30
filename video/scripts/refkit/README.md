@@ -33,9 +33,19 @@ python scripts/refkit/refkit.py probe   <slug> t x y w h    # modal colour of a 
 python scripts/refkit/refkit.py topcols <slug> t            # top colours of one frame
 python scripts/refkit/refkit.py audio   <slug>              # loudness, band energy, tempo
 python scripts/refkit/refkit.py grid    <slug> t0 t1 n      # ad-hoc labelled strip
+python scripts/refkit/drift_fit.py   <video> --frames n0,n1,... [--axis y] [--thresh 200] [--fps FPS]  # fit a moving marker's centroid to a line
+python scripts/refkit/swap_check.py  rate <video> --frames n0,n1,... [--axis x] [--thresh 200] [--fps FPS]     # centroid-fit rate on one side of a swap
+python scripts/refkit/swap_check.py  content <video> --frames n0,n1,... --box x,y,w,h [--fps FPS]              # per-frame-pair MAD in a fixed box
+python scripts/refkit/hold_check.py  <video> [--abs 16.0] [--ratio 8.0] [--win 15]  # cut positions and hold lengths against a local baseline
+python scripts/refkit/plate_fit.py   <video> t0 t1 --box x,y,w,h [--scale-range lo,hi] [--shift-range N] [--fps FPS]  # rigid 2D (scale + translation) fit between two frames
 ```
 
 `fetch.sh` downloads a reference. `runall.sh` runs a standard pass over a slug.
+
+The four commands above (`drift_fit.py`, `swap_check.py`, `hold_check.py`,
+`plate_fit.py`) were built for the techniques lab
+(`video/src/films/techniques-lab/`), not for reference intake; see that
+directory's own README for what each measures and why.
 
 ## textkit gate
 

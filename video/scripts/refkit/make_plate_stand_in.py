@@ -5,7 +5,7 @@ The reference technique (6.9, the offline render shipped as a still) is a
 specific dark chrome PNG from a real film (`Raycast-Wallpaper@2x.png`) that
 this project does not have and is not trying to reproduce. Plate sourcing is
 out of scope for the techniques lab; this script procedurally generates a
-stand-in instead, so `OfflineRenderPlate` and `OfflineRenderPlateControl`
+stand-in instead, so `OfflineRenderPlate` and `OfflineRenderPlateParallax`
 have something to move.
 
 The stand-in is a solid dark base fill with a soft radial "specular"

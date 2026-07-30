@@ -9,7 +9,7 @@ its centroid along the chosen axis, and fits a line with numpy.polyfit.
 
 Usage:
 
-    python drift_fit.py <video> --frames <n0,n1,...> [--axis y] [--thresh 200] [--fps 30]
+    python drift_fit.py <video> --frames <n0,n1,...> [--axis y] [--thresh 200] [--fps FPS]
 """
 import argparse
 import subprocess
