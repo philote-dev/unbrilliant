@@ -24,9 +24,13 @@ if nothing else in the frame clears the threshold. A large bright element
 that enters partway through (a swapped card, a wipe, a flash) will capture
 the centroid the moment it outweighs the tracked object in pixel count,
 even if that element never moves. Worked example from this composition:
-a 48px marker at luma 255 is about 1800 pixels, and a 400x100 card that
-flips to `rgb(210, 210, 210)` (luma 210, clearing the default threshold of
-200) is 38400 pixels, about 21 times larger. Once the card is above
+a 48px marker at luma 255 measures 1740 pixels above threshold 230, and a
+400x100 card that flips to `rgb(210, 210, 210)` puts all 40000 of its pixels
+above the default threshold of 200, about 23 times larger. (38400 of those
+sit at exactly luma 210 and the rest a shade either side after encoding,
+which is why a pixel census and the card's plain geometry disagree slightly.
+The number that matters is how many pixels clear the gate, which is all of
+them.) Once the card is above
 threshold it dominates the centroid outright and the reported slope drags
 from -7.99 px/s down to -0.33 px/s, even though the marker's own motion
 never changed. The fix is to choose `--thresh` (or add a cropping box, if
