@@ -3,6 +3,14 @@ import { Composition } from "remotion";
 import { ACCELERANDO_RAMP_TOTAL, AccelerandoRamp } from "./AccelerandoRamp";
 import { DRIFT_DIAL_TOTAL, DriftDial } from "./DriftDial";
 import { LAB_PING_TOTAL, LabPing } from "./LabPing";
+import {
+  OFFLINE_RENDER_PLATE_TOTAL,
+  OfflineRenderPlate,
+} from "./OfflineRenderPlate";
+import {
+  OFFLINE_RENDER_PLATE_CONTROL_TOTAL,
+  OfflineRenderPlateControl,
+} from "./OfflineRenderPlateControl";
 import { VELOCITY_SWAP_TOTAL, VelocitySwap } from "./VelocitySwap";
 
 /**
@@ -45,6 +53,22 @@ export const LabRoot: React.FC = () => (
       id="AccelerandoRamp"
       component={AccelerandoRamp}
       durationInFrames={ACCELERANDO_RAMP_TOTAL}
+      fps={30}
+      width={1920}
+      height={1080}
+    />
+    <Composition
+      id="OfflineRenderPlate"
+      component={OfflineRenderPlate}
+      durationInFrames={OFFLINE_RENDER_PLATE_TOTAL}
+      fps={30}
+      width={1920}
+      height={1080}
+    />
+    <Composition
+      id="OfflineRenderPlateControl"
+      component={OfflineRenderPlateControl}
+      durationInFrames={OFFLINE_RENDER_PLATE_CONTROL_TOTAL}
       fps={30}
       width={1920}
       height={1080}
