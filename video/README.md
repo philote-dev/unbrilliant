@@ -11,9 +11,9 @@ a short **statement beat**, then the capability **shown fully** on the Willow
 **web app**, repeated per feature. Cursor-style restraint (calm light canvas, one
 lilac accent, hairline depth, smooth motion), unmistakably Willow (Geist, lilac).
 
-The Poly features are Phase 2 (designed in `docs/plans/`, not all shipped yet),
-so the film dramatizes how Poly *would* work in faithful UI. The live-voice
-architecture beat is faithful to `docs/plans/2026-06-26-poly-voice-live.md`.
+The Poly features are not all shipped yet, so the film dramatizes how Poly
+*would* work in faithful UI. The live-voice architecture beat follows the
+server-side AI boundary documented in `docs/architecture.md`.
 
 ## Run it
 

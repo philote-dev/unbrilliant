@@ -74,18 +74,16 @@ async function playIntro(page: Page) {
   await continueOn(page) // commits the last check → completes the intro
 }
 
-/** S&Q shows a Poly "quick check" after each construct (cp-stacks / cp-queues). It
- * opens in voice mode, unavailable headless, so fall back to typing: reveal the
- * keyboard if needed, give any explanation, submit, and continue on the recap. */
+/** S&Q opens a voice Teach-back after each construct. In the headless browser,
+ * reveal the keyboard fallback and exercise its explicitly non-gating continue
+ * path, without coupling this layout smoke to a live scorer response. */
 async function polyCheckpoint(page: Page) {
   const box = page.getByPlaceholder("Type your explanation...")
   await box.waitFor({ state: "visible", timeout: 12_000 }).catch(async () => {
     await page.getByRole("button", { name: "Type instead" }).click()
     await box.waitFor({ state: "visible", timeout: 12_000 })
   })
-  await box.fill("A stack is last in, first out; a queue is first in, first out.")
-  await page.getByRole("button", { name: "Submit", exact: true }).click()
-  await continueOn(page)
+  await page.getByRole("button", { name: "Continue without voice", exact: true }).click()
 }
 
 test("desktop shell: sidebar nav + command palette", async ({ page }) => {
@@ -159,9 +157,8 @@ test("desktop: a lesson plays end to end (centered, drag, split beats)", async (
   await maybeLater.click()
   await expect(maybeLater).toBeHidden()
 
-  // It then offers the next step. Signed out, in-memory progress overlays only the
-  // active run, so "next" is recomputed without the earlier intro completion (the
-  // mobile tracer signs in to prove the real Arrays unlock). Assert the continue
-  // affordance is present, not a specific lesson.
+  // It then offers the next step. Signed out, in-memory progress now overlays every
+  // touched run (not just the active one), so "next" reflects the earlier intro
+  // completion. Assert the continue affordance is present, not a specific lesson.
   await expect(page.getByRole("button", { name: /^Continue to / })).toBeVisible()
 })

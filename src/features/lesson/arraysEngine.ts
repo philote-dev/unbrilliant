@@ -8,8 +8,7 @@ import type { CostWord } from "@/components/willow/CostReadout"
 
 /**
  * Pure, framework-agnostic Arrays / Dynamic Arrays engine (the "predict, then
- * act, then see the consequence" rebuild, see
- * docs/plans/specs/2026-06-25-arrays-lesson-redesign-design.md). One idea:
+ * act, then see the consequence" rebuild). One idea:
  * contiguity buys instant indexing (a jump, not a scan) and charges a shift on
  * every middle insert/delete; the end is cheap, except when a full block must
  * double-and-copy.

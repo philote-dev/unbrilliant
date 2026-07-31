@@ -8,6 +8,17 @@ describe("rubrics", () => {
     expect(rubricFor("nope")).toBeUndefined()
   })
 
+  it("calibrates stacks and queues to independent order and mechanics propositions", () => {
+    expect(rubricFor("stacks")?.propositions.map((proposition) => proposition.id)).toEqual([
+      "P1",
+      "P2",
+    ])
+    expect(rubricFor("queues")?.propositions.map((proposition) => proposition.id)).toEqual([
+      "P1",
+      "P2",
+    ])
+  })
+
   it("every proposition in every rubric has at least one non-empty answer token", () => {
     for (const rubric of Object.values(RUBRICS)) {
       expect(rubric.propositions.length).toBeGreaterThanOrEqual(2)
@@ -20,8 +31,8 @@ describe("rubrics", () => {
 
   it("propositionsByIds returns only the requested propositions, in rubric order", () => {
     const stacks = rubricFor("stacks")!
-    const picked = propositionsByIds(stacks, ["P3", "P1"])
-    expect(picked.map((p) => p.id)).toEqual(["P1", "P3"])
+    const picked = propositionsByIds(stacks, ["P2", "P1"])
+    expect(picked.map((p) => p.id)).toEqual(["P1", "P2"])
   })
 
   it("exposes an arrays rubric with three token-bearing propositions", () => {

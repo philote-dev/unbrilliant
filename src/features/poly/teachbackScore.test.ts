@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest"
-import { mergeScores, isTeachbackPass, pickWeakest } from "./teachbackScore"
+import {
+  isTeachbackPass,
+  mergeScores,
+  pickWeakest,
+} from "./teachbackScore"
 import type { PropScore } from "@/lib/ai/polyClient"
 
 const s = (id: string, verdict: PropScore["verdict"]): PropScore => ({ id, verdict })
@@ -27,26 +31,59 @@ describe("mergeScores", () => {
 })
 
 describe("isTeachbackPass", () => {
-  it("passes when nothing is missing (partial counts)", () => {
-    expect(isTeachbackPass([s("P1", "covered"), s("P2", "partial"), s("P3", "partial")])).toBe(
-      true,
-    )
+  it("requires both order and access for stacks", () => {
+    expect(
+      isTeachbackPass("stacks", [
+        s("P1", "covered"),
+        s("P2", "covered"),
+        s("P3", "missing"),
+      ]),
+    ).toBe(true)
+    expect(
+      isTeachbackPass("stacks", [
+        s("P1", "covered"),
+        s("P2", "missing"),
+        s("P3", "covered"),
+      ]),
+    ).toBe(false)
+    expect(
+      isTeachbackPass("stacks", [
+        s("P1", "missing"),
+        s("P2", "covered"),
+        s("P3", "covered"),
+      ]),
+    ).toBe(false)
   })
 
-  it("passes on two-thirds covered even with one missing", () => {
-    expect(isTeachbackPass([s("P1", "covered"), s("P2", "covered"), s("P3", "missing")])).toBe(
-      true,
-    )
+  it("requires both order and two-end mechanism for queues", () => {
+    expect(
+      isTeachbackPass("queues", [
+        s("P1", "covered"),
+        s("P2", "covered"),
+        s("P3", "missing"),
+      ]),
+    ).toBe(true)
+    expect(
+      isTeachbackPass("queues", [
+        s("P1", "covered"),
+        s("P2", "missing"),
+        s("P3", "covered"),
+      ]),
+    ).toBe(false)
   })
 
-  it("fails when the majority is missing", () => {
-    expect(isTeachbackPass([s("P1", "covered"), s("P2", "missing"), s("P3", "missing")])).toBe(
-      false,
-    )
+  it("keeps the two-of-three policy for other concepts", () => {
+    expect(
+      isTeachbackPass("arrays", [
+        s("P1", "covered"),
+        s("P2", "covered"),
+        s("P3", "missing"),
+      ]),
+    ).toBe(true)
   })
 
   it("never passes empty scores", () => {
-    expect(isTeachbackPass([])).toBe(false)
+    expect(isTeachbackPass("stacks", [])).toBe(false)
   })
 })
 

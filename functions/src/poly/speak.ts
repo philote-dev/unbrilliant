@@ -1,10 +1,17 @@
 import { logger } from "firebase-functions"
 import { onCall } from "firebase-functions/https"
-import { Speaker, createClient, openAISpeaker } from "../openai"
-import { OPENAI_API_KEY, resolveTtsModel, resolveTtsVoice } from "../openaiConfig"
+import { createSpeaker, type Speaker } from "../modelProvider"
+import {
+  AI_API_KEY,
+  resolveProviderSettings,
+  resolveTtsModel,
+  resolveTtsVoice,
+} from "../modelConfig"
+import { resolveVoiceModelRequest } from "../voiceCatalog"
 
 export interface SpeakArgs {
   text: string
+  model?: string
 }
 
 export interface SpeakResult {
@@ -27,24 +34,43 @@ export async function synthesizeSpeech(
 ): Promise<SpeakResult> {
   const text = (args?.text ?? "").trim().slice(0, MAX_TEXT)
   if (!text) return { audio: null, mime: null }
-  const buf = await speaker.speak({ text, model, voice, instructions: POLY_INSTRUCTIONS })
-  // mime is coupled to OpenAI's mp3 default response_format for TTS audio.
-  return { audio: buf.toString("base64"), mime: "audio/mpeg" }
+  const result = await speaker.speak({ text, model, voice, instructions: POLY_INSTRUCTIONS })
+  return { audio: result.audio.toString("base64"), mime: result.mime }
 }
 
 export const polySpeak = onCall(
-  { secrets: [OPENAI_API_KEY] },
+  { secrets: [AI_API_KEY] },
   async (request): Promise<SpeakResult> => {
+    let provider = "unknown"
+    let model = "unknown"
+    let voice = "unknown"
     try {
-      const speaker = openAISpeaker(createClient(OPENAI_API_KEY.value()))
-      return await synthesizeSpeech(
-        speaker,
+      const settings = resolveProviderSettings(AI_API_KEY.value(), {
+        feature: "tts",
+        user_id: request.auth?.uid ?? "anonymous",
+      })
+      provider = settings.provider
+      const args = request.data as SpeakArgs
+      voice = resolveTtsVoice()
+      model = resolveVoiceModelRequest(
+        "tts",
+        args.model,
         resolveTtsModel(),
-        resolveTtsVoice(),
-        request.data as SpeakArgs,
       )
-    } catch (err) {
-      logger.error("polySpeak failed", err)
+      return await synthesizeSpeech(
+        createSpeaker(settings),
+        model,
+        voice,
+        args,
+      )
+    } catch (error) {
+      logger.error("polySpeak failed", {
+        feature: "tts",
+        provider,
+        model,
+        voice,
+        error: error instanceof Error ? error.name : "unknown",
+      })
       return { audio: null, mime: null }
     }
   },

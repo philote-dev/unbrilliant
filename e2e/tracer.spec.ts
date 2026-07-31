@@ -44,11 +44,10 @@ async function nextLesson(page: Page, cta: RegExp) {
   await page.getByRole("button", { name: cta }).click()
 }
 
-/** Stacks & Queues shows a Poly "quick check" after each construct (cp-stacks /
- * cp-queues). It opens in voice mode, which is unavailable in the headless run, so
- * fall back to typing: open the keyboard, give any explanation, submit, and tap
- * Continue on the recap. The AI scorer is unreachable in the emulator-only run, so
- * the beat resolves straight to the recap. */
+/** Stacks & Queues shows a Poly Teach-back after each construct. It opens in voice
+ * mode, which is unavailable headless. Open the keyboard fallback and exercise the
+ * explicitly non-gating continue path instead of coupling this lesson tracer to a
+ * live scorer response. */
 async function polyCheckpoint(page: Page) {
   // Voice is unavailable headless, so the checkpoint falls back to the keyboard
   // sheet on its own; if it ever stays in voice mode, reveal the keyboard.
@@ -57,9 +56,7 @@ async function polyCheckpoint(page: Page) {
     await page.getByRole("button", { name: "Type instead" }).click()
     await box.waitFor({ state: "visible", timeout: ACT })
   })
-  await box.fill("A stack is last in, first out; a queue is first in, first out.")
-  await page.getByRole("button", { name: "Submit", exact: true }).click()
-  await continueOn(page) // the recap → Continue dismisses the checkpoint
+  await page.getByRole("button", { name: "Continue without voice", exact: true }).click()
 }
 
 /** Free-play demo beat: exercise the structure, then move on. */

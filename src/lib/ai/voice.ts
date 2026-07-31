@@ -129,9 +129,10 @@ export interface VoiceRecorder {
 }
 
 /**
- * Mic recorder that transcribes on stop. Throws from start() if mic permission
- * is denied (the caller catches and falls back to typing). stop() fails soft to
- * "" so a transcription error degrades to an empty answer, never a crash.
+ * Mic recorder that sends the completed clip to polyTranscribe on stop. Throws
+ * from start() if mic permission is denied, so the caller can fall back to
+ * typing. stop() fails soft to "" so the caller can recover without treating an
+ * empty transcription as a learner answer.
  */
 export function createRecorder(transcribe: TranscribeFn = defaultTranscribe): VoiceRecorder {
   let stream: MediaStream | null = null

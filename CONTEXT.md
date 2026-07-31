@@ -1,8 +1,8 @@
 # Willow: Domain Context
 
 Names for the concepts and seams in the codebase. Use this vocabulary in code,
-test names, and reviews so the language stays shared. Product scope lives in
-`docs/plans/mvp-final.md`; visual/UX in `docs/design/design-system.md`.
+test names, and reviews so the language stays shared. Visual and interaction
+guidance lives in `docs/design/design-system.md`.
 
 ## Core modules & seams
 

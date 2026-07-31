@@ -1,7 +1,11 @@
 import { logger } from "firebase-functions"
 import { onCall } from "firebase-functions/https"
-import { Completer, createClient, openAICompleter } from "../openai"
-import { OPENAI_API_KEY, resolveModel } from "../openaiConfig"
+import { createCompleter, type Completer } from "../modelProvider"
+import {
+  AI_API_KEY,
+  resolveProviderSettings,
+  resolveTextModel,
+} from "../modelConfig"
 import { targetsForSkill } from "./skillMap"
 import { rubricFor, propositionsByIds } from "./rubrics"
 import { findGiveaway } from "./verifier"
@@ -196,18 +200,30 @@ function hintCache(): HintCache {
 }
 
 export const polyHint = onCall(
-  { secrets: [OPENAI_API_KEY] },
+  { secrets: [AI_API_KEY] },
   async (request): Promise<HintResult> => {
+    let provider = "unknown"
+    let model = "unknown"
     try {
-      const completer = openAICompleter(createClient(OPENAI_API_KEY.value()))
+      const settings = resolveProviderSettings(AI_API_KEY.value(), {
+        feature: "hint",
+        user_id: request.auth?.uid ?? "anonymous",
+      })
+      provider = settings.provider
+      model = resolveTextModel("hint")
       return await generateHint(
-        completer,
-        resolveModel(),
+        createCompleter(settings),
+        model,
         request.data as HintArgs,
         hintCache(),
       )
-    } catch (err) {
-      logger.error("polyHint failed", err)
+    } catch (error) {
+      logger.error("polyHint failed", {
+        feature: "hint",
+        provider,
+        model,
+        error: error instanceof Error ? error.name : "unknown",
+      })
       return { hint: null }
     }
   },

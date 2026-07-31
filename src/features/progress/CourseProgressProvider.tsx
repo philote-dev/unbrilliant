@@ -13,6 +13,7 @@ import { useAuth } from "@/lib/auth"
 import { db } from "@/lib/firebase"
 import { createFirestoreProgressRepository } from "@/features/progress/firestoreProgressRepository"
 import { mergeActivity } from "@/features/progress/mergeActivity"
+import { overlayRunProgress } from "@/features/progress/mergeLessonProgress"
 import { lastNDayKeys } from "@/features/progress/activityDate"
 import { useLessonRun } from "@/features/lesson/useLessonRun"
 import {
@@ -55,15 +56,11 @@ export function CourseProgressProvider({ children }: { children: ReactNode }) {
   const {
     state: runState,
     module: runModule,
-    lessonId: runLessonId,
     sessionActivity,
+    runProgressByLesson,
   } = useLessonRun()
   const repo = useMemo(() => createFirestoreProgressRepository(db), [])
   const [server, setServer] = useState<ProgressByLesson>({})
-  // Lessons finished during this session, kept beyond their active run. This is
-  // what lets an anonymous learner (who has no `server`) advance: once they
-  // finish a lesson its completion stays counted, so the next lesson unlocks.
-  const [sessionProgress, setSessionProgress] = useState<ProgressByLesson>({})
   const [currentCourseId, setCurrentCourseId] = useState<string | null>(null)
   const [serverStreak, setServerStreak] = useState({ current: 0, longest: 0 })
   const [serverActivity, setServerActivity] = useState<ActivityDay[]>([])
@@ -154,27 +151,12 @@ export function CourseProgressProvider({ children }: { children: ReactNode }) {
     [user, repo],
   )
 
-  // Record a lesson's progress once it completes, so a finished lesson stays
-  // counted for the rest of the session even after its run stops being active.
-  // Only completions are recorded and they are never downgraded, so re-playing a
-  // finished lesson can never re-lock what comes after it.
-  useEffect(() => {
-    if (!runModule.hasProgress(runState)) return
-    const p = runModule.toProgress(runState)
-    if (!p.completed) return
-    setSessionProgress((prev) =>
-      prev[runLessonId]?.completed ? prev : { ...prev, [runLessonId]: p },
-    )
-  }, [runState, runModule, runLessonId])
-
-  // Overlay order: persisted server progress, then this session's completed
-  // lessons (an upgrade-only layer that carries an anonymous learner forward),
-  // then the live active run on top so mid-run progress shows at once.
-  const progressByLesson = useMemo<ProgressByLesson>(() => {
-    const base = { ...server, ...sessionProgress }
-    if (!runModule.hasProgress(runState)) return base
-    return { ...base, [runLessonId]: runModule.toProgress(runState) }
-  }, [server, sessionProgress, runState, runModule, runLessonId])
+  // Overlay EVERY touched run (not just the active one) so an anonymous learner's
+  // earlier completions survive into the catalog / next-lesson derivation.
+  const progressByLesson = useMemo<ProgressByLesson>(
+    () => overlayRunProgress(server, runProgressByLesson),
+    [server, runProgressByLesson],
+  )
 
   const courseProgress = useCallback(
     (courseId: string) => deriveCourseProgress(courseId, progressByLesson),

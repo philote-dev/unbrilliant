@@ -14,7 +14,7 @@ import {
 import { useAuth } from "@/lib/auth"
 import { db } from "@/lib/firebase"
 import { useNavigation } from "@/lib/navigation"
-import { LIVE_LESSON_ID } from "@/lessons/catalog"
+import { LIVE_LESSON_ID, type ProgressByLesson } from "@/lessons/catalog"
 import { createFirestoreProgressRepository } from "@/features/progress/firestoreProgressRepository"
 import { reconcileRun } from "@/features/progress/reconcileRun"
 import { activityDelta, answerTallies } from "@/features/progress/activityDelta"
@@ -47,6 +47,9 @@ interface LessonRunValue {
   dispatch: RunDispatch
   /** This session's per-day answer activity (overlay for the progress page). */
   sessionActivity: ActivityDay[]
+  /** Durable progress for every touched in-memory run (all lessons, not just the
+   * active one), so the catalog overlay never drops earlier completions. */
+  runProgressByLesson: ProgressByLesson
 }
 
 const LessonRunContext = createContext<LessonRunValue | null>(null)
@@ -253,9 +256,22 @@ export function LessonRunProvider({ children }: { children: ReactNode }) {
     [sessionActivityMap],
   )
 
+  const runProgressByLesson = useMemo<ProgressByLesson>(() => {
+    const out: ProgressByLesson = {}
+    for (const [key, runState] of Object.entries(runsRef.current)) {
+      if (key.startsWith("playtest:")) continue
+      const mod = getLessonModule(key)
+      if (mod.hasProgress(runState)) out[key] = mod.toProgress(runState)
+    }
+    return out
+    // Recompute when the active run mutates (state) or the lesson switches (runKey);
+    // the runs themselves are read fresh off the ref, so they are not deps.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, runKey])
+
   const value = useMemo<LessonRunValue>(
-    () => ({ lessonId, module, state, dispatch, sessionActivity }),
-    [lessonId, module, state, dispatch, sessionActivity],
+    () => ({ lessonId, module, state, dispatch, sessionActivity, runProgressByLesson }),
+    [lessonId, module, state, dispatch, sessionActivity, runProgressByLesson],
   )
 
   return <LessonRunContext value={value}>{children}</LessonRunContext>

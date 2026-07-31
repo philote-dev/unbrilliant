@@ -9,6 +9,14 @@ const h = vi.hoisted(() => ({
     state: { completed: true, currentPart: "compare" } as
       | { completed: boolean; currentPart: string }
       | null,
+    progressByLesson: {
+      "stacks-and-queues": {
+        counters: {},
+        currentPart: "compare",
+        completed: true,
+        completedAt: 1,
+      },
+    },
   },
 }))
 
@@ -35,6 +43,7 @@ vi.mock("@/features/lesson/useLessonRun", () => ({
     state: h.run.state,
     module: fakeModule,
     sessionActivity: [],
+    runProgressByLesson: h.run.progressByLesson,
   }),
 }))
 vi.mock("@/features/progress/firestoreProgressRepository", () => ({
@@ -63,6 +72,14 @@ beforeEach(() => {
   h.run = {
     lessonId: "stacks-and-queues",
     state: { completed: true, currentPart: "compare" },
+    progressByLesson: {
+      "stacks-and-queues": {
+        counters: {},
+        currentPart: "compare",
+        completed: true,
+        completedAt: 1,
+      },
+    },
   }
 })
 
@@ -78,12 +95,26 @@ describe("CourseProgressProvider session progress (anonymous)", () => {
     expect(screen.getByTestId("sq").textContent).toBe("sq-complete")
 
     // The learner finishes S&Q and the active run moves to Arrays (in progress).
-    // An anonymous learner has no server progress, so without a session
-    // accumulator S&Q's completion is dropped and Arrays would re-lock.
+    // An anonymous learner has no server progress, but the run provider retains
+    // every touched run for the session so S&Q remains unlocked.
     act(() => {
       h.run = {
         lessonId: "arrays",
         state: { completed: false, currentPart: "play-access" },
+        progressByLesson: {
+          "stacks-and-queues": {
+            counters: {},
+            currentPart: "compare",
+            completed: true,
+            completedAt: 1,
+          },
+          arrays: {
+            counters: {},
+            currentPart: "play-access",
+            completed: false,
+            completedAt: null,
+          },
+        },
       }
     })
     rerender(

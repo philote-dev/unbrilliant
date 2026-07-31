@@ -18,14 +18,21 @@ export function mergeScores(prev: PropScore[], next: PropScore[]): PropScore[] {
   return order.map((id) => ({ id, verdict: best.get(id)! }))
 }
 
-/** Looser pass: succeed if nothing is missing (partial counts), or if at least
- * two-thirds of the propositions are fully covered. Empty scores never pass (a
- * scoring failure must not read as success). Non-gating either way. */
-export function isTeachbackPass(scores: PropScore[]): boolean {
+/**
+ * Stacks and queues need both independent dimensions: the removal order and the
+ * access mechanism that creates it. Other concepts retain the two-of-three
+ * confidence threshold. Empty scores never pass, and the checkpoint remains
+ * non-gating either way.
+ */
+export function isTeachbackPass(conceptId: string, scores: PropScore[]): boolean {
   if (scores.length === 0) return false
+  if (conceptId === "stacks" || conceptId === "queues") {
+    const covered = new Set(
+      scores.filter((score) => score.verdict === "covered").map((score) => score.id),
+    )
+    return covered.has("P1") && covered.has("P2")
+  }
   const covered = scores.filter((sc) => sc.verdict === "covered").length
-  const missing = scores.filter((sc) => sc.verdict === "missing").length
-  if (missing === 0) return true
   return covered >= Math.ceil((2 / 3) * scores.length)
 }
 

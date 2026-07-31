@@ -42,7 +42,7 @@ export type TrialAction =
   | { type: "set-policy"; id: string; value: string }
   | { type: "run-stress" }
   | { type: "submit-prediction"; prediction: { front: string | null } }
-  | { type: "revise" }
+  | { type: "revise"; at?: number }
   | { type: "advance" }
 
 /** The segment the working design currently targets. */
@@ -160,12 +160,27 @@ export function trialReducer(state: TrialRunState, action: TrialAction): TrialRu
       }
     }
 
-    case "revise":
+    case "revise": {
       if (state.phase !== "verdict") return state
       // Reopen the design. cleanPass was decided on the first run and is never restored.
-      // This action does not push a RevisionRecord; revisionHistory wiring on a real
-      // structure/mapping delta is deferred. The durable field exists for the UI timeline.
-      return { ...state, phase: "design", verdict: null }
+      // Record the revision (non-punitive) so the working-surface timeline can show the
+      // learner reworking a design. `to` mirrors `from` for now: we snapshot the design
+      // at the moment of revising, before the learner edits it. Time is injected via
+      // `at` so the reducer stays pure (defaults to 0 when omitted).
+      const segment = currentSegment(state)
+      const record: RevisionRecord = {
+        segmentId: segment.id,
+        at: action.at ?? 0,
+        from: { structure: state.structure, mapping: { ...state.mapping } },
+        to: { structure: state.structure, mapping: { ...state.mapping } },
+      }
+      return {
+        ...state,
+        phase: "design",
+        verdict: null,
+        revisionHistory: [...state.revisionHistory, record],
+      }
+    }
 
     case "advance": {
       // Broken blocks; only a viable or strained design may move on.

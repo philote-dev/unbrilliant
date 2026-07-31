@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest"
 import { generateHint } from "./hint"
-import type { Completer } from "../openai"
+import type { Completer } from "../modelProvider"
 
 function completer(...replies: string[]): Completer {
   const fn = vi.fn()

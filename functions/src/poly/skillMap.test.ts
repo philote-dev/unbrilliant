@@ -6,11 +6,11 @@ describe("skillMap", () => {
   it("maps the construct skills to their concept and propositions", () => {
     expect(targetsForSkill("stackConstruct")).toEqual({
       conceptId: "stacks",
-      propositionIds: ["P1", "P3"],
+      propositionIds: ["P1"],
     })
     expect(targetsForSkill("queueConstruct")).toEqual({
       conceptId: "queues",
-      propositionIds: ["P1", "P3"],
+      propositionIds: ["P1"],
     })
     expect(targetsForSkill("unknownSkill")).toBeUndefined()
   })
